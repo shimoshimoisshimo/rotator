@@ -193,6 +193,17 @@ do
   assert_eq(sug.wait or not sug.ready, true, "suggestion is wait")
 end
 
+-- 8) CDM "down" must not make the look-ahead queue repeat Mark
+do
+  local state = fresh()
+  state.cdm = { mark = false, sting = false }
+  local q = Priority.queue(state, 0, 2)
+  assert_eq(q[1] and q[1].key, S.MARK, "queue 1 mark")
+  assert_eq(q[2] and q[2].key, S.STING, "queue 2 sting after mark")
+  assert_eq(q[3] and q[3].key, S.HAWK, "queue 3 hawk after sting")
+  assert_eq(q[2].key ~= S.MARK, true, "no triple mark")
+end
+
 -- Hawk arrival delay variants in rhythm (0s and 1s) via Hawks tracker
 do
   for _, delay in ipairs({ 0, 1 }) do

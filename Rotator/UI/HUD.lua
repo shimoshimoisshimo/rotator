@@ -41,7 +41,9 @@ local function makeIcon(parent, size)
   btn.cd = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
   btn.cd:SetAllPoints()
   btn.cd:SetDrawEdge(false)
-  btn.cd:SetHideCountdownNumbers(false)
+  if btn.cd.SetHideCountdownNumbers then
+    btn.cd:SetHideCountdownNumbers(true)
+  end
 
   btn.border = btn:CreateTexture(nil, "OVERLAY")
   btn.border:SetAllPoints()
@@ -59,41 +61,67 @@ local function makeIcon(parent, size)
   return btn
 end
 
+local function clearSwipe(btn)
+  if btn._cdReadyAt or btn._cdKey then
+    if btn.cd.Clear then btn.cd:Clear() else btn.cd:SetCooldown(0, 0) end
+    btn._cdKey = nil
+    btn._cdReadyAt = nil
+  end
+end
+
+-- Only call SetCooldown when the end time changes; re-calling with GetTime() every tick resets the swipe.
+local function setSwipe(btn, key, readyAt, now)
+  readyAt = readyAt or now
+  if btn._cdKey == key and btn._cdReadyAt and math.abs(btn._cdReadyAt - readyAt) < 0.05 then
+    return
+  end
+  local left = math.max(0.05, readyAt - now)
+  btn.cd:SetCooldown(readyAt - left, left)
+  btn._cdKey = key
+  btn._cdReadyAt = readyAt
+end
+
 local function setIcon(btn, key, ready, readyAt, now)
   if not key then
+    clearSwipe(btn)
     btn:Hide()
     return
   end
   btn:Show()
-  btn.tex:SetTexture(iconTexture(key))
+  if btn._texKey ~= key then
+    btn.tex:SetTexture(iconTexture(key))
+    btn._texKey = key
+  end
   if ready then
     btn.dim:Hide()
     btn.tex:SetDesaturated(false)
-    if btn.cd.Clear then btn.cd:Clear() else btn.cd:SetCooldown(0, 0) end
+    clearSwipe(btn)
   else
     btn.dim:Show()
     btn.tex:SetDesaturated(true)
-    local left = math.max(0.1, (readyAt or now) - now)
-    btn.cd:SetCooldown(GetTime(), left)
+    setSwipe(btn, key, readyAt, now)
   end
 end
 
 local function setCooldownIcon(btn, info, now)
   if not info or not info.key then
+    clearSwipe(btn)
     btn:Hide()
     return
   end
   btn:Show()
-  btn.tex:SetTexture(iconTexture(info.key))
+  if btn._texKey ~= info.key then
+    btn.tex:SetTexture(iconTexture(info.key))
+    btn._texKey = info.key
+  end
   if info.ready then
     btn.dim:Hide()
     btn.tex:SetDesaturated(false)
-    if btn.cd.Clear then btn.cd:Clear() else btn.cd:SetCooldown(0, 0) end
+    clearSwipe(btn)
   else
     btn.dim:Show()
     btn.tex:SetDesaturated(true)
-    local left = math.max(0.1, (info.readyAt or now) - now)
-    btn.cd:SetCooldown(GetTime(), left)
+    setSwipe(btn, info.key, info.readyAt, now)
   end
 end
 
@@ -103,54 +131,46 @@ local function shouldShow()
   return s.inCombat or s.hasHostileTarget
 end
 
+local function auraNameOrIdMatches(aura, nameKey, idSet)
+  if not aura then return false end
+  local spellId = aura.spellId or aura.spellID
+  if spellId and idSet and idSet[spellId] then return true end
+  local name = aura.name
+  if type(name) == "string" and Data.NameMatches(name, nameKey) then return true end
+  return false
+end
+
+local function playerHasAspectHawk(s)
+  -- State.Get() already refreshed from auras/casts; trust that flag.
+  return not not s.aspectHawkActive
+end
+
+local function targetHasMark(s)
+  local guid = s.targetGUID
+  if guid and s.debuffs[guid] and s.debuffs[guid][Data.SPELLS.MARK] then
+    local exp = s.debuffs[guid][Data.SPELLS.MARK]
+    if exp and exp > GetTime() then return true end
+  end
+  if not C_UnitAuras or not C_UnitAuras.GetDebuffDataByIndex then return false end
+  for i = 1, 40 do
+    local ok, aura = pcall(C_UnitAuras.GetDebuffDataByIndex, "target", i)
+    if not ok or not aura then break end
+    if auraNameOrIdMatches(aura, Data.SPELLS.MARK, { [Data.SPELL_IDS.mark] = true }) then
+      return true
+    end
+  end
+  return false
+end
+
 local function prepullHint()
   local s = State.Get()
   if s.inCombat or not s.hasHostileTarget then return nil end
-  -- Out of combat auras are readable.
-  local needAspect, needMark = false, false
-  if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
-    local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, Data.SPELL_IDS.aspect_hawk)
-    if ok and not aura then
-      -- Also try by name scan if API differs.
-      needAspect = true
-    elseif not ok then
-      needAspect = true
-    end
-  else
-    needAspect = true
+  if not playerHasAspectHawk(s) then
+    return Data.SPELLS.ASPECT_HAWK
   end
-  -- Prefer UnitBuff scan for Aspect.
-  if UnitBuff then
-    needAspect = true
-    for i = 1, 40 do
-      local name = UnitBuff("player", i)
-      if not name then break end
-      if Data.NameMatches(name, Data.SPELLS.ASPECT_HAWK) then
-        needAspect = false
-        break
-      end
-    end
+  if not targetHasMark(s) then
+    return Data.SPELLS.MARK
   end
-  -- Mark on target
-  needMark = true
-  if UnitDebuff then
-    for i = 1, 40 do
-      local name = UnitDebuff("target", i)
-      if not name then break end
-      if Data.NameMatches(name, Data.SPELLS.MARK) then
-        needMark = false
-        break
-      end
-    end
-  elseif C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
-    -- Fallback: assume needs mark unless cast-tracked.
-    local guid = s.targetGUID
-    if guid and s.debuffs[guid] and s.debuffs[guid][Data.SPELLS.MARK] then
-      needMark = false
-    end
-  end
-  if needAspect then return Data.SPELLS.ASPECT_HAWK end
-  if needMark then return Data.SPELLS.MARK end
   return nil
 end
 
@@ -165,6 +185,7 @@ function HUD.Refresh()
   local now = GetTime()
   local s = State.Get()
   local sug, queue, cds = State.Evaluate(now)
+  local Priority = ns.Priority
 
   -- Pre-pull overrides main icon when out of combat.
   local pre = prepullHint()
@@ -174,6 +195,26 @@ function HUD.Refresh()
       prepullText:SetText(Data.SPELL_NAMES[pre] or pre)
       prepullText:Show()
     end
+    -- Queue should be what comes *after* the pre-pull press, not Mark three times.
+    local sim = Priority.copyTable(s)
+    if pre == Data.SPELLS.ASPECT_HAWK then
+      sim.aspectHawkActive = true
+    else
+      Priority.applyCast(sim, pre, now, now)
+    end
+    queue = Priority.queue(sim, now + (sim.timings and sim.timings.gcd or 1.5), 2)
+    -- These are already "next" spells; show queue[1] and queue[2].
+    for i = 1, 2 do
+      local q = queue and queue[i]
+      if q then
+        setIcon(queueBtns[i], q.key, false, q.readyAt, now)
+        queueBtns[i].dim:Show()
+        queueBtns[i].tex:SetDesaturated(false)
+        queueBtns[i].dim:SetColorTexture(0, 0, 0, 0.25)
+      else
+        queueBtns[i]:Hide()
+      end
+    end
   else
     if prepullText then prepullText:Hide() end
     if sug then
@@ -181,18 +222,17 @@ function HUD.Refresh()
     else
       mainBtn:Hide()
     end
-  end
-
-  -- Queue icons: skip first (main), show next two.
-  for i = 1, 2 do
-    local q = queue and queue[i + 1]
-    if q then
-      setIcon(queueBtns[i], q.key, false, q.readyAt, now)
-      queueBtns[i].dim:Show()
-      queueBtns[i].tex:SetDesaturated(false)
-      queueBtns[i].dim:SetColorTexture(0, 0, 0, 0.25)
-    else
-      queueBtns[i]:Hide()
+    -- Skip first (main), show next two.
+    for i = 1, 2 do
+      local q = queue and queue[i + 1]
+      if q then
+        setIcon(queueBtns[i], q.key, false, q.readyAt, now)
+        queueBtns[i].dim:Show()
+        queueBtns[i].tex:SetDesaturated(false)
+        queueBtns[i].dim:SetColorTexture(0, 0, 0, 0.25)
+      else
+        queueBtns[i]:Hide()
+      end
     end
   end
 
@@ -200,14 +240,8 @@ function HUD.Refresh()
     setCooldownIcon(cdBtns[i], cds and cds[i], now)
   end
 
-  if autoWarn then
-    if s.inCombat and s.hasHostileTarget and not s.autoShot then
-      autoWarn:SetText("Auto Shot")
-      autoWarn:Show()
-    else
-      autoWarn:Hide()
-    end
-  end
+  -- Forever has no Auto Shot clipping; keep the warn frame hidden.
+  if autoWarn then autoWarn:Hide() end
 end
 
 function HUD.SetLocked(lock)

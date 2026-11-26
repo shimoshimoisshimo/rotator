@@ -8,6 +8,7 @@
 Core\Data.lua
 Core\Priority.lua
 Core\Hawks.lua
+Core\CDM.lua
 Core\State.lua
 UI\HUD.lua
 Rotator.lua

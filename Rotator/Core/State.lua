@@ -5,6 +5,7 @@ local State = ns.State
 local Data = ns.Data
 local Hawks = ns.Hawks
 local Priority = ns.Priority
+local CDM = ns.CDM
 
 local SPELLS = Data.SPELLS
 
@@ -31,6 +32,8 @@ local state = {
   hasBestialWrath = true,
   hasRapidFire = true,
   hasAspectHawk = true,
+  aspectHawkActive = false, -- set from casts / out-of-combat aura scan
+  cdm = {}, -- mark/sting booleans from Cooldown Manager Tracked Bars (nil = unknown)
 }
 
 local function mergeTimings()
@@ -77,13 +80,129 @@ local function resolveSpellKey(spellID)
       for k, want in pairs(Data.SPELL_NAMES) do
         if name:lower() == want:lower() then return k end
       end
-      if name:lower():find("hawk", 1, true) and Data.HAWK_IDS then
-        -- Unknown hawk rank by name.
+      if Data.IsAspectHawkName(name) then
+        return SPELLS.ASPECT_HAWK
+      end
+      if Data.IsAspectName(name) then
+        return "aspect_other"
+      end
+      local lower = name:lower()
+      if lower:find("summon hawk", 1, true) or (lower:find("hawk", 1, true) and not lower:find("aspect", 1, true)) then
         return SPELLS.HAWK
       end
     end
   end
   return nil
+end
+
+local function auraLooksLikeAspectHawk(aura)
+  if not aura or isSecret(aura) then return false end
+  local okId, spellId = pcall(function() return aura.spellId or aura.spellID end)
+  if okId and spellId and not isSecret(spellId) and Data.ASPECT_HAWK_IDS[spellId] then
+    return true
+  end
+  local okName, name = pcall(function() return aura.name end)
+  if okName and type(name) == "string" and not isSecret(name) and Data.IsAspectHawkName(name) then
+    return true
+  end
+  return false
+end
+
+--- Detect Aspect of the Hawk on the player. Prefer dedicated lookups, then a buff scan.
+--- Returns true/false when readable, nil when auras are hidden (combat secrets).
+local function scanAspectHawkAura()
+  -- 1) Direct spell-ID lookup for every Hawk rank.
+  if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+    local anyReadable = false
+    for id in pairs(Data.ASPECT_HAWK_IDS) do
+      local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
+      if ok then
+        anyReadable = true
+        if aura and auraLooksLikeAspectHawk(aura) then return true end
+        -- Some builds return unpacked values / truthy non-table when present.
+        if aura and not isSecret(aura) then return true end
+      end
+    end
+    -- If every call errored, fall through; if readable and none matched, keep scanning.
+    if anyReadable then
+      -- continue to name lookup / index scan for odd ranks
+    end
+  end
+
+  -- 2) By localized spell name.
+  local hawkName = Data.SPELL_NAMES.aspect_hawk
+  if C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName then
+    local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, "player", hawkName, "HELPFUL")
+    if ok and aura and not isSecret(aura) then return true end
+  end
+  if AuraUtil and AuraUtil.FindAuraByName then
+    local ok, a1 = pcall(AuraUtil.FindAuraByName, hawkName, "player", "HELPFUL")
+    if ok and a1 and not isSecret(a1) then return true end
+  end
+
+  -- 3) Index scan. Skip secret entries; do not abort the whole scan on one secret.
+  local sawReadable = false
+  local getBuff = C_UnitAuras and (C_UnitAuras.GetBuffDataByIndex or C_UnitAuras.GetAuraDataByIndex)
+  if getBuff then
+    for i = 1, 40 do
+      local ok, aura = pcall(getBuff, "player", i, "HELPFUL")
+      if not ok then
+        -- Access denied / secret while tainted: stop, keep cast-tracked state.
+        return nil
+      end
+      if not aura then break end
+      if isSecret(aura) then
+        -- Skip this slot; try the next.
+      else
+        sawReadable = true
+        if auraLooksLikeAspectHawk(aura) then return true end
+      end
+    end
+    if sawReadable then return false end
+  end
+
+  return nil
+end
+
+local function refreshAspectHawk()
+  local scanned = scanAspectHawkAura()
+  if scanned ~= nil then
+    state.aspectHawkActive = scanned
+  end
+end
+
+function State.DebugAspect()
+  local lines = {}
+  lines[#lines + 1] = "aspectHawkActive=" .. tostring(state.aspectHawkActive)
+  lines[#lines + 1] = "inCombat=" .. tostring(state.inCombat)
+  local scanned = scanAspectHawkAura()
+  lines[#lines + 1] = "scan=" .. tostring(scanned)
+  if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+    for id in pairs(Data.ASPECT_HAWK_IDS) do
+      local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
+      local detail = "err"
+      if ok then
+        if aura == nil then
+          detail = "nil"
+        elseif isSecret(aura) then
+          detail = "SECRET"
+        elseif type(aura) == "table" then
+          local sid = aura.spellId or aura.spellID
+          detail = string.format("table name=%s id=%s", tostring(aura.name), tostring(sid))
+        else
+          detail = type(aura) .. ":" .. tostring(aura)
+        end
+      end
+      lines[#lines + 1] = string.format("GetPlayerAuraBySpellID(%d)=%s", id, detail)
+    end
+  else
+    lines[#lines + 1] = "GetPlayerAuraBySpellID missing"
+  end
+  if C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName then
+    local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, "player", Data.SPELL_NAMES.aspect_hawk, "HELPFUL")
+    lines[#lines + 1] = "GetAuraDataBySpellName=" .. (ok and (aura and "hit" or "nil") or "err")
+  end
+  return lines
 end
 
 local function learnCooldown(key, spellID)
@@ -135,6 +254,17 @@ local function syncHawks(now)
   state.hawks = Hawks.snapshot(tracker, now)
 end
 
+local function syncCDM()
+  if not CDM or not CDM.IsTrackedAuraActive then
+    state.cdm = {}
+    return
+  end
+  state.cdm = {
+    [SPELLS.MARK] = CDM.IsTrackedAuraActive(SPELLS.MARK),
+    [SPELLS.STING] = CDM.IsTrackedAuraActive(SPELLS.STING),
+  }
+end
+
 local function updateTarget()
   local exists = UnitExists and UnitExists("target")
   local enemy = exists and UnitCanAttack and UnitCanAttack("player", "target")
@@ -156,6 +286,24 @@ local function onCastSucceeded(spellID)
   local now = GetTime()
   local key = resolveSpellKey(spellID)
   if not key then return end
+
+  -- Auto Shot is not on the GCD and Forever has no Auto Shot clipping; ignore it entirely.
+  if key == SPELLS.AUTO_SHOT then return end
+
+  -- Aspects: only one active; track Hawk from casts (works even when aura ID rank differs).
+  if key == SPELLS.ASPECT_HAWK then
+    state.aspectHawkActive = true
+    state.lastCast[key] = now
+    if ns.HUD then ns.HUD.Refresh() end
+    if ns.Probe then ns.Probe.onCast(spellID, key) end
+    return
+  end
+  if key == "aspect_other" then
+    state.aspectHawkActive = false
+    if ns.HUD then ns.HUD.Refresh() end
+    if ns.Probe then ns.Probe.onCast(spellID, key) end
+    return
+  end
 
   local t = mergeTimings()
   state.lastCast[key] = now
@@ -263,6 +411,8 @@ function State.Get()
   local now = GetTime and GetTime() or 0
   pruneDebuffs(now)
   syncHawks(now)
+  refreshAspectHawk()
+  syncCDM()
   return state
 end
 
@@ -270,6 +420,7 @@ function State.Evaluate(now)
   now = now or (GetTime and GetTime() or 0)
   pruneDebuffs(now)
   syncHawks(now)
+  syncCDM()
   return Priority.evaluate(state, now), Priority.queue(state, now, 2), Priority.cooldownRow(state, now)
 end
 
@@ -293,18 +444,20 @@ function State.Init()
   frame:RegisterUnitEvent("UNIT_SPELLCAST_START", "player")
   frame:RegisterUnitEvent("UNIT_SPELLCAST_INTERRUPTED", "player")
   frame:RegisterUnitEvent("UNIT_SPELLCAST_FAILED", "player")
-  frame:RegisterEvent("START_AUTOREPEAT_SPELL")
-  frame:RegisterEvent("STOP_AUTOREPEAT_SPELL")
   frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+  frame:RegisterUnitEvent("UNIT_AURA", "player")
 
   frame:SetScript("OnEvent", function(_, event, ...)
     if event == "PLAYER_REGEN_DISABLED" then
       onCombat(true)
     elseif event == "PLAYER_REGEN_ENABLED" then
       onCombat(false)
+      refreshAspectHawk()
+      if ns.HUD then ns.HUD.Refresh() end
     elseif event == "PLAYER_DEAD" then
       Hawks.clear(tracker)
       state.debuffs = {}
+      state.aspectHawkActive = false
       syncHawks(GetTime())
       if ns.HUD then ns.HUD.Refresh() end
     elseif event == "PLAYER_TARGET_CHANGED" then
@@ -324,17 +477,15 @@ function State.Init()
         state.castingUntil = GetTime()
         if ns.HUD then ns.HUD.Refresh() end
       end
-    elseif event == "START_AUTOREPEAT_SPELL" then
-      state.autoShot = true
-      if ns.Probe then ns.Probe.note("START_AUTOREPEAT_SPELL") end
-      if ns.HUD then ns.HUD.Refresh() end
-    elseif event == "STOP_AUTOREPEAT_SPELL" then
-      state.autoShot = false
-      if ns.Probe then ns.Probe.note("STOP_AUTOREPEAT_SPELL") end
-      if ns.HUD then ns.HUD.Refresh() end
+    elseif event == "UNIT_AURA" then
+      if not state.inCombat then
+        refreshAspectHawk()
+        if ns.HUD then ns.HUD.Refresh() end
+      end
     elseif event == "PLAYER_ENTERING_WORLD" then
       updateTarget()
       mergeTimings()
+      refreshAspectHawk()
       if ns.HUD then ns.HUD.Refresh() end
     end
   end)

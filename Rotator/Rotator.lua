@@ -118,6 +118,8 @@ local function printHelp()
   print("  /rotator scale <50-200>")
   print("  /rotator reset")
   print("  /rotator probe [on|off]")
+  print("  /rotator aspect   — debug Aspect of the Hawk detection")
+  print("  /rotator cdm      — debug Cooldown Manager Mark/Sting tracking")
   print("  /rotator help")
 end
 
@@ -151,6 +153,27 @@ local function onSlash(msg)
       Probe.Disable()
     else
       Probe.Enable()
+    end
+  elseif cmd == "aspect" then
+    if ns.State and ns.State.DebugAspect then
+      print("|cff00ff00Rotator aspect debug:|r")
+      for _, line in ipairs(ns.State.DebugAspect()) do
+        print("  " .. line)
+      end
+      ns.HUD.Refresh()
+    else
+      print("|cff00ff00Rotator:|r State not ready")
+    end
+  elseif cmd == "cdm" then
+    if ns.CDM and ns.CDM.Debug then
+      ns.CDM.RefreshCache()
+      print("|cff00ff00Rotator CDM debug:|r")
+      for _, line in ipairs(ns.CDM.Debug()) do
+        print("  " .. line)
+      end
+      if ns.HUD then ns.HUD.Refresh() end
+    else
+      print("|cff00ff00Rotator:|r CDM module not ready")
     end
   else
     printHelp()

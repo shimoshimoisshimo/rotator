@@ -40,8 +40,6 @@ Shows what to press next for the [toxickevinferm BM Turret](https://toxickevinfe
 - **Two queue icons** — the following suggestions
 - **Cooldown row** — Bestial Wrath and Rapid Fire (never block the main queue)
 - **Pre-pull** — Aspect of the Hawk / Hunter's Mark when out of combat with a hostile target
-- **Auto Shot** warning when you are in combat and Auto Shot is not repeating
-
 ## Priority (in combat)
 
 1. Hunter's Mark (if not on the current target)
@@ -50,6 +48,8 @@ Shows what to press next for the [toxickevinferm BM Turret](https://toxickevinfe
 4. Aimed Shot
 
 Hawks are tracked from your Summon Hawk casts and the game's totem-slot events (same approach as HawkTimer). HawkTimer can keep running for hawk bars; Rotator does not draw those bars.
+
+**Hunter's Mark / Serpent Sting:** if those spells are on Blizzard's Cooldown Manager **Tracked Bars** (or Tracked Buffs), Rotator reads the bars' active state in combat and prefers that over cast timers. Keep the Tracked Bars viewer enabled in Edit Mode (visible or alpha 0 is fine; fully hidden stops updates). `/rotator cdm` prints what it sees.
 
 ## Calibration
 

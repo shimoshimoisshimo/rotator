@@ -37,6 +37,39 @@ Data.HAWK_IDS = {
   [1293527] = true,
 }
 
+-- Aspect of the Hawk ranks 1–7 (ForeverDB).
+Data.ASPECT_HAWK_IDS = {
+  [13165] = true,
+  [14318] = true,
+  [14319] = true,
+  [14320] = true,
+  [14321] = true,
+  [14322] = true,
+  [25296] = true,
+}
+
+-- Hunter's Mark / Serpent Sting ranks (Classic-compatible IDs used on Forever).
+Data.MARK_IDS = {
+  [1130] = true,
+  [14323] = true,
+  [14324] = true,
+  [14325] = true,
+}
+Data.STING_IDS = {
+  [1978] = true,
+  [13549] = true,
+  [13550] = true,
+  [13551] = true,
+  [13552] = true,
+  [13553] = true,
+  [13554] = true,
+  [13555] = true,
+  [25295] = true,
+}
+
+-- Other aspects replace Hawk; matched by name prefix "Aspect of the".
+Data.ASPECT_NAME_PREFIX = "aspect of the"
+
 Data.SPELL_NAMES = {
   mark = "Hunter's Mark",
   sting = "Serpent Sting",
@@ -81,6 +114,9 @@ Data.COOLDOWN_ROW = {
 function Data.KeyFromSpellID(spellID)
   if not spellID then return nil end
   if Data.HAWK_IDS[spellID] then return Data.SPELLS.HAWK end
+  if Data.ASPECT_HAWK_IDS[spellID] then return Data.SPELLS.ASPECT_HAWK end
+  if Data.MARK_IDS[spellID] then return Data.SPELLS.MARK end
+  if Data.STING_IDS[spellID] then return Data.SPELLS.STING end
   for key, id in pairs(Data.SPELL_IDS) do
     if id == spellID then return key end
   end
@@ -92,4 +128,13 @@ function Data.NameMatches(spellName, key)
   local want = Data.SPELL_NAMES[key]
   if not want then return false end
   return spellName:lower() == want:lower()
+end
+
+function Data.IsAspectName(spellName)
+  if type(spellName) ~= "string" then return false end
+  return spellName:lower():sub(1, #Data.ASPECT_NAME_PREFIX) == Data.ASPECT_NAME_PREFIX
+end
+
+function Data.IsAspectHawkName(spellName)
+  return Data.NameMatches(spellName, Data.SPELLS.ASPECT_HAWK)
 end

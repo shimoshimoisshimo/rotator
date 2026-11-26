@@ -70,6 +70,10 @@ local function nextGcdTime(state, now)
 end
 
 local function targetDebuffUp(state, key, now)
+  -- Cooldown Manager Tracked Bars report a plain boolean when available.
+  if state.cdm and state.cdm[key] ~= nil then
+    return state.cdm[key] and true or false
+  end
   local guid = state.targetGUID
   if not guid then return false end
   local bag = state.debuffs and state.debuffs[guid]
@@ -215,6 +219,12 @@ function Priority.applyCast(state, key, castTime, now)
     state.debuffs[guid] = state.debuffs[guid] or {}
     local dur = (key == SPELLS.MARK) and t.mark_duration or t.sting_duration
     state.debuffs[guid][key] = castTime + dur
+    -- Look-ahead must override live CDM "down" or every queue slot stays Mark/Sting.
+    -- Only touch cdm when the table already exists (copied from live state); do not
+    -- invent one that would mask timer expiry in pure-timer sims/tests.
+    if state.cdm then
+      state.cdm[key] = true
+    end
   end
 
   if key == SPELLS.HAWK then
