@@ -53,15 +53,15 @@ Hawks are tracked from your Summon Hawk casts and the game's totem-slot events (
 
 ## Calibration
 
-Cast each tracked spell once **out of combat** on a dummy so Rotator can learn real cooldown lengths into `RotatorDB.learned`. Defaults are used until then.
+Cast each tracked spell once **out of combat** (any hostile target is fine) so Rotator can learn real cooldown lengths into `RotatorDB.learned`. Defaults are used until then.
 
 ## In-game test checklist
 
 1. Enable Rotator; `/reload` after Lua-only edits.
-2. Out of combat, cast: Hunter's Mark, Serpent Sting, Summon Hawk, Arcane Shot, Aimed Shot, Bestial Wrath, Rapid Fire (once each).
+2. Out of combat, cast once each on any mob: Hunter's Mark, Serpent Sting, Summon Hawk, Arcane Shot, Aimed Shot, Bestial Wrath, Rapid Fire.
 3. `/rotator probe`
-4. Fight a training dummy for about a minute (full hawk rhythm).
-5. Do one real pull.
+4. Fight open-world trash for about a minute (full hawk rhythm).
+5. Do one dungeon or quest pull.
 6. `/reload`, then send `WTF\Account\<account>\SavedVariables\Rotator.lua` (the `probe.log` section).
 
 ## Known limits (v1)

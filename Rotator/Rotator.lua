@@ -103,7 +103,7 @@ function Probe.Enable()
   p.enabled = true
   p.log = {}
   Probe.note("probe enabled")
-  print("|cff00ff00Rotator:|r probe on — fight a dummy, then /reload and check SavedVariables.")
+  print("|cff00ff00Rotator:|r probe on — fight trash for a minute, then /reload and check SavedVariables.")
 end
 
 function Probe.Disable()
