@@ -1,0 +1,6 @@
+*.lua.bak
+*.swp
+*.DS_Store
+WTF/
+Logs/
+*.zip

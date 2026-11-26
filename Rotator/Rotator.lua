@@ -1,0 +1,184 @@
+local ADDON_NAME, ns = ...
+
+RotatorDB = RotatorDB or {}
+
+ns.Probe = ns.Probe or {}
+local Probe = ns.Probe
+
+local function isSecret(v)
+  if issecretvalue then
+    local ok, secret = pcall(issecretvalue, v)
+    if ok and secret then return true end
+  end
+  return false
+end
+
+local function describe(v)
+  if v == nil then return "nil" end
+  if isSecret(v) then return "SECRET" end
+  return tostring(v)
+end
+
+function Probe.ensure()
+  RotatorDB = RotatorDB or {}
+  RotatorDB.probe = RotatorDB.probe or { enabled = false, log = {} }
+  return RotatorDB.probe
+end
+
+function Probe.note(msg)
+  local p = Probe.ensure()
+  if not p.enabled then return end
+  p.log[#p.log + 1] = string.format("%.2f %s", GetTime(), msg)
+end
+
+function Probe.noteHawk(kind, snap)
+  local p = Probe.ensure()
+  if not p.enabled then return end
+  local parts = {}
+  for i = 1, 2 do
+    local h = snap and snap[i]
+    if h then
+      parts[#parts + 1] = string.format("%d:exp=%.1f", i, h.exp or 0)
+    end
+  end
+  Probe.note("hawk " .. kind .. " [" .. table.concat(parts, ",") .. "]")
+end
+
+function Probe.onCombatStart()
+  local p = Probe.ensure()
+  if not p.enabled then return end
+  local guid = UnitGUID and UnitGUID("target")
+  Probe.note("COMBAT_START targetGUID=" .. describe(guid))
+
+  -- Sample cooldown API
+  if C_Spell and C_Spell.GetSpellCooldown then
+    local ok, info = pcall(C_Spell.GetSpellCooldown, ns.Data.SPELL_IDS.aimed)
+    if ok and type(info) == "table" then
+      Probe.note("GetSpellCooldown(aimed) start=" .. describe(info.startTime)
+        .. " dur=" .. describe(info.duration)
+        .. " isActive=" .. describe(info.isActive))
+    else
+      Probe.note("GetSpellCooldown(aimed) failed")
+    end
+  end
+
+  if C_Spell and C_Spell.IsSpellUsable then
+    local ok, usable = pcall(C_Spell.IsSpellUsable, ns.Data.SPELL_IDS.aimed)
+    Probe.note("IsSpellUsable(aimed)=" .. (ok and describe(usable) or "err"))
+  end
+
+  -- Serpent Sting aura on target
+  local found = "none"
+  if UnitDebuff then
+    for i = 1, 40 do
+      local name = UnitDebuff("target", i)
+      if not name then break end
+      if isSecret(name) then found = "SECRET"; break end
+      if ns.Data.NameMatches(name, ns.Data.SPELLS.STING) then found = "readable"; break end
+    end
+  end
+  Probe.note("target Serpent Sting aura=" .. found)
+end
+
+function Probe.onCast(spellID, key)
+  local p = Probe.ensure()
+  if not p.enabled then return end
+  Probe.note(string.format("CAST id=%s key=%s secretID=%s",
+    describe(spellID), tostring(key), tostring(isSecret(spellID))))
+end
+
+function Probe.onTotem(slot, readable, start, dur, decision)
+  local p = Probe.ensure()
+  if not p.enabled then return end
+  local r
+  if readable == nil then r = "hidden"
+  elseif readable == true then r = "hawk"
+  else r = "empty" end
+  Probe.note(string.format("TOTEM slot=%s readable=%s start=%s dur=%s decision=%s",
+    describe(slot), r, describe(start), describe(dur), tostring(decision)))
+end
+
+function Probe.Enable()
+  local p = Probe.ensure()
+  p.enabled = true
+  p.log = {}
+  Probe.note("probe enabled")
+  print("|cff00ff00Rotator:|r probe on — fight a dummy, then /reload and check SavedVariables.")
+end
+
+function Probe.Disable()
+  local p = Probe.ensure()
+  p.enabled = false
+  print("|cff00ff00Rotator:|r probe off.")
+end
+
+local function printHelp()
+  print("|cff00ff00Rotator|r BM Turret priority HUD")
+  print("  /rotator lock | unlock")
+  print("  /rotator scale <50-200>")
+  print("  /rotator reset")
+  print("  /rotator probe [on|off]")
+  print("  /rotator help")
+end
+
+local function onSlash(msg)
+  msg = (msg or ""):match("^%s*(.-)%s*$") or ""
+  local cmd, rest = msg:match("^(%S+)%s*(.*)$")
+  cmd = cmd and cmd:lower() or ""
+
+  if cmd == "" or cmd == "help" then
+    printHelp()
+  elseif cmd == "lock" then
+    ns.HUD.SetLocked(true)
+    print("|cff00ff00Rotator:|r locked")
+  elseif cmd == "unlock" then
+    ns.HUD.SetLocked(false)
+    print("|cff00ff00Rotator:|r unlocked — drag to move")
+  elseif cmd == "scale" then
+    local n = tonumber(rest)
+    if not n then
+      print("|cff00ff00Rotator:|r usage: /rotator scale 50-200")
+      return
+    end
+    ns.HUD.SetScale(n / 100)
+    print(string.format("|cff00ff00Rotator:|r scale %d%%", n))
+  elseif cmd == "reset" then
+    ns.HUD.Reset()
+    print("|cff00ff00Rotator:|r HUD reset")
+  elseif cmd == "probe" then
+    local arg = (rest or ""):lower()
+    if arg == "off" then
+      Probe.Disable()
+    else
+      Probe.Enable()
+    end
+  else
+    printHelp()
+  end
+end
+
+local loader = CreateFrame("Frame")
+loader:RegisterEvent("ADDON_LOADED")
+loader:RegisterEvent("PLAYER_LOGIN")
+loader:SetScript("OnEvent", function(_, event, name)
+  if event == "ADDON_LOADED" and name == ADDON_NAME then
+    RotatorDB = RotatorDB or {}
+    RotatorDB.learned = RotatorDB.learned or {}
+    RotatorDB.hud = RotatorDB.hud or nil
+    Probe.ensure()
+  elseif event == "PLAYER_LOGIN" then
+    local class = select(2, UnitClass("player"))
+    ns.isHunter = (class == "HUNTER")
+    if not ns.isHunter then
+      print("|cff00ff00Rotator:|r loaded (inactive — not a hunter).")
+      return
+    end
+    ns.State.Init()
+    ns.HUD.Init()
+    print("|cff00ff00Rotator:|r BM Turret HUD ready. /rotator help")
+  end
+end)
+
+SLASH_ROTATOR1 = "/rotator"
+SLASH_ROTATOR2 = "/rot"
+SlashCmdList.ROTATOR = onSlash
