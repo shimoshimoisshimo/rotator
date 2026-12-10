@@ -39,6 +39,6 @@ end
 loadAddonFile("Rotator/Core/Data.lua")
 loadAddonFile("Rotator/Core/Priority.lua")
 loadAddonFile("Rotator/Core/Hawks.lua")
--- CDM.lua is game-only (uses _G frames); Priority still works offline.
+-- CDM.lua / Range.lua are game-only; Priority takes range via state.range offline.
 
 return ns

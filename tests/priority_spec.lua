@@ -19,12 +19,14 @@ local function fresh(guid)
   return {
     targetGUID = guid or "boss",
     lastCast = {},
-    lastShared = 0,
+    lastShared = nil,
     gcdUntil = 0,
     castingUntil = 0,
     debuffs = {},
     hawks = {},
     timings = {},
+    trueshotActive = true, -- assume up unless a test is about Trueshot
+    hasTrueshot = true,
   }
 end
 
@@ -71,9 +73,10 @@ end
 -- 2) Shared slot rhythm for a minute, no flicker at 18s
 do
   local state = fresh()
-  -- Apply mark+sting first
+  -- Apply mark+sting first; keep sting from stealing the shared tick at t=15.
   Priority.applyCast(state, S.STING, 0, 0)
   Priority.applyCast(state, S.MARK, 1.5, 1.5)
+  state.debuffs.boss.sting = 999
   local now = 3
   local shared = {}
   for i = 1, 20 do
@@ -93,7 +96,7 @@ do
     end
     if now > 60 then break end
   end
-  -- First three shared presses: hawk, hawk, arcane
+  -- First three shared presses: hawk, hawk, arcane (both hawks still >=6s at the third tick)
   assert_eq(shared[1], S.HAWK, "rhythm hawk 1")
   assert_eq(shared[2], S.HAWK, "rhythm hawk 2")
   assert_eq(shared[3], S.ARCANE, "rhythm arcane")
@@ -128,7 +131,7 @@ do
   -- Still only one hawk up (or none near expiry margin) -> hawk
   assert_eq(sug and (sug.key == S.HAWK or sug.key == S.AIMED or sug.key == S.STING) and true, true, "off-rhythm recovers")
   -- Prefer checking shared choice directly when CDs allow
-  state.lastShared = 0
+  state.lastShared = nil
   state.gcdUntil = 0
   state.castingUntil = 0
   -- Re-sting may be needed at 14; clear sting to isolate
@@ -138,7 +141,7 @@ do
   assert_eq(sug.key, S.HAWK, "after off-rhythm arcane, hawk next")
 end
 
--- 5) Sting not re-suggested until timer ends
+-- 5) Sting: quiet mid-duration, proactive near expiry, required after drop
 do
   local state = fresh()
   Priority.applyCast(state, S.STING, 0, 0)
@@ -149,12 +152,98 @@ do
   state.lastShared = 8
   local sug = Priority.evaluate(state, now)
   assert_eq(sug.key ~= S.STING, true, "sting not suggested while up")
+  -- Inside sting_refresh (2s): show before it falls off (park other CDs so sting stays main)
+  now = 13.5 -- rem 1.5s, exp 15
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.lastShared = 99
+  state.lastCast[S.AIMED] = 99
+  sug = Priority.evaluate(state, now)
+  assert_eq(sug.key, S.STING, "sting suggested inside refresh window")
+  assert_eq(sug.expiring, true, "sting marked expiring while ticking")
+  assert_eq(sug.ready, false, "expiring sting is not press-now")
   now = 16 -- sting expires at 15
   state.debuffs.boss.sting = 15
-  state.lastShared = 8
+  state.lastShared = 99
   state.gcdUntil = 0
+  state.lastCast[S.AIMED] = 99
   sug = Priority.evaluate(state, now)
   assert_eq(sug.key, S.STING, "sting suggested after expiry")
+  assert_eq(sug.expiring, false, "fallen-off sting not expiring")
+  assert_eq(sug.ready, true, "fallen-off sting is press-now")
+end
+
+-- 5b) CDM "up" must not hide a cast-timer that is about to expire
+do
+  local state = fresh()
+  Priority.applyCast(state, S.STING, 0, 0)
+  Priority.applyCast(state, S.MARK, 0, 0)
+  state.cdm = { mark = true, sting = true }
+  state.gcdUntil = 0
+  state.lastShared = 99
+  state.lastCast[S.AIMED] = 99
+  local sug = Priority.evaluate(state, 13.5)
+  assert_eq(sug.key, S.STING, "cast timer beats CDM boolean for refresh")
+  assert_eq(sug.expiring, true, "CDM+timer still marks expiring")
+end
+
+-- 5b2) Expired sting stays the press while CDM still says the aura is up.
+-- Live state keeps that stamp; deleting it is what let Aimed jump the reapply.
+do
+  local state = fresh()
+  Priority.applyCast(state, S.STING, 0, 0) -- exp 15
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.applyCast(state, S.HAWK, 0, 0)
+  Priority.applyCast(state, S.HAWK, 6, 6)
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.lastShared = 12
+  state.lastCast[S.AIMED] = nil
+  state.cdm = { mark = true, sting = true }
+  state.debuffs.boss.sting = 15
+  local now = 15.2
+  local sug = Priority.evaluate(state, now)
+  assert_eq(sug.key, S.STING, "fallen-off sting beats aimed while CDM still says up")
+  assert_eq(sug.expiring, false, "fallen-off sting is a press, not amber")
+  assert_eq(sug.ready, true, "fallen-off sting is ready")
+  local q = Priority.queue(state, now, 2)
+  assert_eq(q[1] and q[1].key, S.STING, "queue reapplies sting before aimed")
+end
+
+-- 5c) Aimed is skipped while Serpent Sting has less than a cast left
+do
+  local state = fresh()
+  Priority.applyCast(state, S.STING, 0, 0)
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.applyCast(state, S.HAWK, 0, 0)
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.lastCast[S.AIMED] = nil
+  state.lastShared = 10 -- hawk CD until 16
+  -- rem 1.5s < 2s cast: sting would fall off mid-Aimed
+  local sug = Priority.evaluate(state, 13.5)
+  assert_eq(sug.key, S.STING, "aimed skipped while sting under cast time")
+  assert_eq(sug.expiring, true, "sting stays amber until the last tick")
+  assert_eq(sug.ready, false, "amber sting is not press-now")
+  -- rem == cast: Aimed ends as sting expires, so it still fits
+  sug = Priority.evaluate(state, 13)
+  assert_eq(sug.key, S.AIMED, "aimed ok when sting lasts the whole cast")
+  assert_eq(sug.expiring, false, "aimed not expiring")
+end
+
+-- 5d) Missing Trueshot Aura is highest priority
+do
+  local state = fresh()
+  state.trueshotActive = false
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.applyCast(state, S.STING, 0, 0)
+  state.gcdUntil = 0
+  local sug = Priority.evaluate(state, 1)
+  assert_eq(sug.key, S.TRUESHOT, "missing trueshot first")
+  Priority.applyCast(state, S.TRUESHOT, 1, 1)
+  assert_eq(state.trueshotActive, true, "applyCast sets trueshot")
+  sug = Priority.evaluate(state, 3)
+  assert_eq(sug.key ~= S.TRUESHOT, true, "trueshot not repeated while up")
 end
 
 -- 6) Target swap keeps first target's sting
@@ -172,7 +261,7 @@ do
   assert_eq(sug.key, S.STING, "new target wants sting")
   -- Swap back
   state.targetGUID = "mob1"
-  state.lastShared = 0
+  state.lastShared = nil
   state.hawks = {}
   sug = Priority.evaluate(state, 3)
   assert_eq(sug.key ~= S.STING and sug.key ~= S.MARK, true, "swap back keeps sting/mark")
@@ -187,6 +276,10 @@ do
   Priority.applyCast(state, S.HAWK, 6, 6)
   Priority.applyCast(state, S.ARCANE, 12, 12)
   Priority.applyCast(state, S.AIMED, 12, 12)
+  -- Keep sting out of the 2s refresh window; clear Aimed cast so we evaluate "now".
+  state.debuffs.boss.sting = 999
+  state.castingKey = nil
+  state.castingUntil = 12
   local now = 12.5
   local sug = Priority.evaluate(state, now)
   assert_eq(sug ~= nil, true, "wait suggestion exists")
@@ -204,6 +297,156 @@ do
   assert_eq(q[2].key ~= S.MARK, true, "no triple mark")
 end
 
+-- 9) Dead zone: prefer Hawk (no min range) over Sting / Arcane / Aimed
+do
+  local state = fresh()
+  Priority.applyCast(state, S.MARK, 0, 0)
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.range = {
+    band = "dead",
+    inRange = {
+      mark = true, sting = false, hawk = true, arcane = false, aimed = false,
+    },
+  }
+  local sug = Priority.evaluate(state, 3)
+  assert_eq(sug.key, S.HAWK, "deadzone prefers hawk over sting")
+  assert_eq(sug.outOfRange, false, "hawk not marked OOR")
+  assert_eq(sug.ready, true, "hawk ready in deadzone")
+end
+
+-- 10) Two hawks up in deadzone: shared slot stays Hawk, not Arcane
+do
+  local state = fresh()
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.applyCast(state, S.STING, 0, 0)
+  Priority.applyCast(state, S.HAWK, 0, 0)
+  Priority.applyCast(state, S.HAWK, 6, 6)
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.lastShared = 0
+  state.range = {
+    band = "dead",
+    inRange = {
+      mark = true, sting = false, hawk = true, arcane = false, aimed = false,
+    },
+  }
+  local sug = Priority.evaluate(state, 20)
+  assert_eq(sug.key, S.HAWK, "deadzone shared is hawk not arcane")
+end
+
+-- 11) Too far with only Mark in range
+do
+  local state = fresh()
+  state.range = {
+    band = "far",
+    shoot = false,
+    inRange = {
+      mark = true, sting = false, hawk = false, arcane = false, aimed = false,
+    },
+  }
+  local sug = Priority.evaluate(state, 0)
+  assert_eq(sug.key, S.MARK, "far prefers mark when only mark reaches")
+  assert_eq(sug.outOfRange, false, "mark in range at far band")
+end
+
+-- 12) Melee/deadzone must not suggest Sting even if inRange.sting was wrongly true
+do
+  local state = fresh()
+  Priority.applyCast(state, S.MARK, 0, 0)
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.range = {
+    band = "dead",
+    shoot = false,
+    -- Simulate Forever lying about Serpent Sting / Aimed in melee.
+    inRange = {
+      mark = true, sting = true, hawk = true, arcane = true, aimed = true,
+    },
+  }
+  local sug = Priority.evaluate(state, 3)
+  assert_eq(sug.key, S.HAWK, "melee ignores false-positive sting range")
+  assert_eq(sug.key ~= S.STING, true, "melee never suggests sting")
+  assert_eq(sug.key ~= S.AIMED, true, "melee never suggests aimed when hawk ok")
+end
+
+-- 13) shoot=false alone is enough to block deadzone spells
+do
+  local state = fresh()
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.applyCast(state, S.STING, 0, 0)
+  state.gcdUntil = 0
+  state.range = {
+    band = nil,
+    shoot = false,
+    inRange = { mark = true, sting = true, hawk = true, arcane = true, aimed = true },
+  }
+  local sug = Priority.evaluate(state, 5)
+  assert_eq(sug.key, S.HAWK, "shoot=false blocks arcane/aimed")
+end
+
+-- 14) Hawk shows early in amber; the press waits until the last second
+do
+  local state = fresh()
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.applyCast(state, S.STING, 0, 0)
+  Priority.applyCast(state, S.HAWK, 0, 0)   -- exp 18
+  Priority.applyCast(state, S.HAWK, 6, 6)   -- exp 24
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.lastShared = 6
+  state.lastCast[S.AIMED] = 99
+  state.debuffs.boss.sting = 999
+  -- At t=12.5 older hawk has 5.5s left → amber, press in 4.5s. Not Arcane.
+  local sug = Priority.evaluate(state, 12.5)
+  assert_eq(sug.key, S.HAWK, "hawk inside 6s shows early")
+  assert_eq(sug.expiring, true, "early hawk is amber")
+  assert_eq(sug.ready, false, "amber hawk is not press-now")
+  assert_eq(math.abs((sug.expiresIn or 0) - 4.5) < 0.05, true, "amber counts down to the press")
+  -- A ready Aimed still wins while the hawk press is further out than the cast.
+  state.lastCast[S.AIMED] = nil
+  sug = Priority.evaluate(state, 12.5)
+  assert_eq(sug.key, S.AIMED, "ready aimed beats amber hawk")
+  -- Press in exactly 2s: Aimed ends as the hawk becomes due.
+  sug = Priority.evaluate(state, 15)
+  assert_eq(sug.key, S.AIMED, "aimed ok when hawk press is at the end of the cast")
+  -- Press in 1.5s (hawk has 2.5s left): Aimed would finish after it was due.
+  sug = Priority.evaluate(state, 15.5)
+  assert_eq(sug.key, S.HAWK, "aimed skipped while hawk press is inside the cast")
+  assert_eq(sug.expiring, true, "hawk stays amber until the press")
+  assert_eq(sug.ready, false, "amber hawk is not press-now")
+  assert_eq(math.abs((sug.expiresIn or 0) - 1.5) < 0.05, true, "hawk countdown is time until the press")
+  -- At t=17.2 older hawk has 0.8s left → real press.
+  state.lastCast[S.AIMED] = 99
+  state.lastShared = 11
+  sug = Priority.evaluate(state, 17.2)
+  assert_eq(sug.key, S.HAWK, "hawk in the last second is the press")
+  assert_eq(sug.expiring, false, "last second is not amber")
+  assert_eq(sug.ready, true, "last second hawk is press-now")
+  -- At t=12 both have >= 6s → Arcane.
+  state.lastShared = nil
+  sug = Priority.evaluate(state, 12)
+  assert_eq(sug.key, S.ARCANE, "both hawks past 6s allows arcane")
+end
+
+-- 15) Aimed skipped when hawk needed and shared CD < aimed cast
+do
+  local state = fresh()
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.applyCast(state, S.STING, 0, 0)
+  Priority.applyCast(state, S.HAWK, 0, 0) -- one hawk; shared CD until 6
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.lastCast[S.AIMED] = nil
+  -- t=4.5: hawk CD in 1.5s (< 2s cast) → wait for hawk, not Aimed
+  local sug = Priority.evaluate(state, 4.5)
+  assert_eq(sug.key, S.HAWK, "aimed skipped for imminent hawk")
+  assert_eq(sug.ready, false, "hawk still on cd")
+  -- t=3: hawk CD in 3s (> 2s cast) → Aimed ok
+  sug = Priority.evaluate(state, 3)
+  assert_eq(sug.key, S.AIMED, "aimed ok when hawk cd > cast")
+end
+
 -- Hawk arrival delay variants in rhythm (0s and 1s) via Hawks tracker
 do
   for _, delay in ipairs({ 0, 1 }) do
@@ -211,6 +454,7 @@ do
     local state = fresh()
     Priority.applyCast(state, S.STING, 0, 0)
     Priority.applyCast(state, S.MARK, 0, 0)
+    state.debuffs.boss.sting = 999 -- don't let sting refresh steal the shared tick
     local now = 2
     Hawks.onCast(tracker, now, 18)
     Hawks.onTotemChanged(tracker, now + delay, 1, nil)
@@ -227,6 +471,169 @@ do
     local sug = Priority.evaluate(state, now)
     assert_eq(sug.key, S.ARCANE, "with arrival delay " .. delay .. "s, third is arcane")
   end
+end
+
+-- 16) Immune combat text drops Serpent Sting for that target
+do
+  local state = fresh()
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.applyCast(state, S.STING, 10, 10)
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.lastShared = 99
+  state.lastCast[S.AIMED] = 99
+  Priority.noteStingCast(state, "boss", 10)
+  local answer = Priority.holdStingAnswer(state, "IMMUNE", 8, 10.2)
+  assert_eq(answer, "immune", "nature immune matches the sting cast")
+  assert_eq(state.debuffs.boss.sting, nil, "immune clears the sting timer")
+  local sug = Priority.evaluate(state, 12)
+  assert_eq(sug.key, S.HAWK, "immune target skips sting")
+  state.cdm = { mark = true, sting = false }
+  sug = Priority.evaluate(state, 12)
+  assert_eq(sug.key, S.HAWK, "cdm down does not revive an immune sting")
+  local q = Priority.queue(state, 12, 2)
+  assert_eq(q[1] and q[1].key, S.HAWK, "queue skips immune sting")
+  state.targetGUID = "mob2"
+  state.debuffs.mob2 = { mark = 200 }
+  sug = Priority.evaluate(state, 12)
+  assert_eq(sug.key, S.STING, "other target still wants sting")
+end
+
+-- 17) Resist clears the timer and does not blacklist
+do
+  local state = fresh()
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.applyCast(state, S.STING, 10, 10)
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.lastShared = 99
+  state.lastCast[S.AIMED] = 99
+  Priority.noteStingCast(state, "boss", 10)
+  local answer = Priority.holdStingAnswer(state, "RESIST", nil, 10.4)
+  assert_eq(answer, "resist", "unread school still counts as this cast")
+  assert_eq(state.debuffs.boss.sting, nil, "resist clears the sting timer")
+  assert_eq(state.stingImmune and state.stingImmune.boss, nil, "resist does not blacklist")
+  local sug = Priority.evaluate(state, 12)
+  assert_eq(sug.key, S.STING, "resist suggests sting again")
+end
+
+-- 18) Combat text just before the cast, and results that are not this sting
+do
+  local state = fresh()
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.holdStingAnswer(state, "IMMUNE", 8, 9.9)
+  Priority.applyCast(state, S.STING, 10, 10)
+  local answer = Priority.noteStingCast(state, "boss", 10)
+  assert_eq(answer, "immune", "immune just before the cast still matches")
+  assert_eq(Priority.stingIsImmune(state), true, "early immune sticks")
+
+  state = fresh()
+  Priority.applyCast(state, S.STING, 10, 10)
+  Priority.noteStingCast(state, "boss", 10)
+  answer = Priority.holdStingAnswer(state, "IMMUNE", 1, 10.2)
+  assert_eq(answer, nil, "physical immune is not serpent sting")
+  assert_eq(state.debuffs.boss.sting ~= nil, true, "physical immune keeps the timer")
+  answer = Priority.holdStingAnswer(state, "IMMUNE", 8, 12)
+  assert_eq(answer, nil, "immune after the window is ignored")
+  assert_eq(Priority.stingIsImmune(state), false, "late immune does not blacklist")
+end
+
+-- 19) GCD delays Aimed past Serpent Sting, so the plan starts with Sting
+do
+  local state = fresh()
+  Priority.applyCast(state, S.STING, 0, 0) -- exp 15
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.applyCast(state, S.HAWK, 0, 0)  -- exp 18
+  Priority.applyCast(state, S.HAWK, 6, 6)  -- exp 24
+  state.gcdUntil = 13.2
+  state.castingUntil = 0
+  state.lastShared = 10 -- arcane/hawk CD until 16
+  state.lastCast[S.AIMED] = nil
+  -- rem 2.5s, but Aimed cannot start until 13.2 and would finish at 15.2
+  local sug = Priority.evaluate(state, 12.5)
+  assert_eq(sug.key, S.STING, "gcd plus cast skips aimed across sting")
+  assert_eq(sug.expiring, true, "early sting stays amber")
+  local q = Priority.queue(state, 12.5, 2)
+  assert_eq(q[1] and q[1].key, S.STING, "queue starts with the sting aimed would miss")
+end
+
+-- 20) Aimed's own cooldown pushes its finish past a hawk press
+do
+  local state = fresh()
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.applyCast(state, S.STING, 0, 0)
+  state.debuffs.boss.sting = 999
+  Priority.applyCast(state, S.HAWK, 0, 0) -- exp 18, press at 17
+  Priority.applyCast(state, S.HAWK, 6, 6) -- exp 24
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.lastShared = 12 -- shared CD until 18, after the hawk press
+  state.lastCast[S.AIMED] = 8 -- ready at 14, finishes at 16, before the press at 17
+  local sug = Priority.evaluate(state, 12)
+  assert_eq(sug.key, S.AIMED, "aimed still fits before the hawk press")
+  state.lastCast[S.AIMED] = 10 -- ready at 16, finishes at 18, after the press at 17
+  sug = Priority.evaluate(state, 12)
+  assert_eq(sug.key, S.HAWK, "aimed cd finish misses the hawk press")
+  assert_eq(sug.expiring, true, "hawk stays amber until the press")
+  local q = Priority.queue(state, 12, 2)
+  assert_eq(q[1] and q[1].key, S.HAWK, "queue starts with the hawk, not aimed")
+end
+
+-- 21) The next two icons are still the suggestion after you press the first
+do
+  local state = fresh()
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.applyCast(state, S.STING, 0, 0)
+  state.debuffs.boss.sting = 999
+  Priority.applyCast(state, S.HAWK, 0, 0) -- exp 18, press at 17
+  Priority.applyCast(state, S.HAWK, 6, 6) -- exp 24
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.lastShared = nil
+  state.lastCast[S.AIMED] = nil
+  local now = 10
+  -- Hawks have 8s and 14s left. Arcane fits, then Aimed, then the hawk press at 17.
+  local q = Priority.queue(state, now, 2)
+  assert_eq(q[1] and q[1].key, S.ARCANE, "plan 1 arcane")
+  assert_eq(q[2] and q[2].key, S.AIMED, "plan 2 aimed")
+  assert_eq(q[3] and q[3].key, S.HAWK, "plan 3 hawk")
+  local sim = Priority.copyTable(state)
+  local t = now
+  for i = 1, 2 do
+    local castAt = math.max(t, q[i].readyAt)
+    if q[i].expiring and q[i].expiresIn and q[i].expiresIn > 0 then
+      castAt = math.max(castAt, t + q[i].expiresIn)
+    end
+    Priority.applyCast(sim, q[i].key, castAt, castAt)
+    local tm = sim.timings
+    if q[i].key == S.AIMED then
+      t = castAt + (tm.aimed_cast or 2)
+    else
+      t = castAt + (tm.gcd or 1.5)
+    end
+    sim.castingKey = nil
+    sim.castingUntil = t
+    local live = Priority.evaluate(sim, t)
+    assert_eq(live and live.key, q[i + 1] and q[i + 1].key, "after cast " .. i .. " the next icon is still next")
+  end
+end
+
+-- 22) While Aimed is casting, the queue is the plan after it lands
+do
+  local state = fresh()
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.applyCast(state, S.STING, 0, 0)
+  Priority.applyCast(state, S.HAWK, 0, 0)
+  Priority.applyCast(state, S.HAWK, 6, 6)
+  state.debuffs.boss.sting = 999
+  state.lastCast[S.AIMED] = 10
+  state.castingKey = S.AIMED
+  state.castingUntil = 12
+  state.gcdUntil = 11.5
+  state.lastShared = 6
+  local sug = Priority.evaluate(state, 10.5)
+  local q = Priority.queue(state, 10.5, 2)
+  assert_eq(q[1] and q[1].key, sug and sug.key, "queue follows the post-aimed icon")
 end
 
 if failed > 0 then

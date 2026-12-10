@@ -32,8 +32,9 @@ local function readyAt(state, key, now)
 
   -- Hawk and Arcane share one cooldown; check that even if this key was never cast.
   if key == SPELLS.HAWK or key == SPELLS.ARCANE then
-    local shared = state.lastShared or 0
-    if shared <= 0 then return now end
+    local shared = state.lastShared
+    -- nil = never used (ready). 0 is a real cast time at pull and must count.
+    if shared == nil then return now end
     return shared + t.shared_cd
   end
 
@@ -69,44 +70,293 @@ local function nextGcdTime(state, now)
   return math.max(now, gcdUntil, castingUntil)
 end
 
-local function targetDebuffUp(state, key, now)
-  -- Cooldown Manager Tracked Bars report a plain boolean when available.
-  if state.cdm and state.cdm[key] ~= nil then
-    return state.cdm[key] and true or false
-  end
-  local guid = state.targetGUID
-  if not guid then return false end
-  local bag = state.debuffs and state.debuffs[guid]
-  if not bag then return false end
-  local exp = bag[key]
-  return exp and exp > now
+-- Combat text can arrive a little before UNIT_SPELLCAST_SUCCEEDED.
+local STING_ANSWER_EARLY = 0.25
+
+local function schoolAllowsSting(school)
+  -- Nil school is unread (often secret): keep the match, timing still has to fit.
+  -- A plain mask without the Nature bit (8) is some other spell.
+  if type(school) ~= "number" then return true end
+  return school % 16 >= 8
 end
 
-local function hawksUp(state, now)
+local function clearStingTimer(state, guid)
+  local bag = state.debuffs and guid and state.debuffs[guid]
+  if bag then bag[SPELLS.STING] = nil end
+end
+
+function Priority.stingIsImmune(state)
+  local guid = state and state.targetGUID
+  if not guid then return false end
+  local bag = state.stingImmune
+  return bag ~= nil and bag[guid] == true
+end
+
+--- Apply one target combat-text result to an open Serpent Sting watch.
+-- Returns "immune", "resist", or nil.
+function Priority.applyStingAnswer(state, action, school, now)
+  local watch = state.stingWatch
+  if not watch then return nil end
+  now = now or 0
+  if now < watch.at - STING_ANSWER_EARLY or now > watch.untilAt then return nil end
+  if action ~= "IMMUNE" and action ~= "RESIST" then return nil end
+  if not schoolAllowsSting(school) then return nil end
+  clearStingTimer(state, watch.guid)
+  state.stingWatch = nil
+  state.stingPending = nil
+  if action == "IMMUNE" then
+    state.stingImmune = state.stingImmune or {}
+    state.stingImmune[watch.guid] = true
+    return "immune"
+  end
+  return "resist"
+end
+
+--- Remember a result that arrived before the cast event, or apply one during the watch.
+function Priority.holdStingAnswer(state, action, school, now)
+  if action ~= "IMMUNE" and action ~= "RESIST" then return nil end
+  now = now or 0
+  if state.stingWatch then
+    return Priority.applyStingAnswer(state, action, school, now)
+  end
+  state.stingPending = { action = action, school = school, at = now }
+  return nil
+end
+
+--- Open the match window for a Serpent Sting cast. Consumes a result from just before it.
+function Priority.noteStingCast(state, guid, now)
+  now = now or 0
+  local window = timings(state).sting_answer or Data.DEFAULTS.sting_answer or 1.5
+  state.stingWatch = {
+    guid = guid or "current",
+    at = now,
+    untilAt = now + window,
+  }
+  local pending = state.stingPending
+  state.stingPending = nil
+  if pending and pending.at and (now - pending.at) <= STING_ANSWER_EARLY and (now - pending.at) >= -0.05 then
+    return Priority.applyStingAnswer(state, pending.action, pending.school, pending.at)
+  end
+  return nil
+end
+
+local function debuffExpiresAt(state, key)
+  local guid = state.targetGUID
+  if not guid then return nil end
+  local bag = state.debuffs and state.debuffs[guid]
+  local exp = bag and bag[key]
+  if type(exp) == "number" then return exp end
+  return nil
+end
+
+--- True while the debuff should still be treated as covering the target (no refresh yet).
+local function targetDebuffUp(state, key, now)
+  -- CDM "down" wins: resist / early drop.
+  if state.cdm and state.cdm[key] == false then
+    return false
+  end
+  local exp = debuffExpiresAt(state, key)
+  if exp ~= nil then
+    return exp > now
+  end
+  if state.cdm and state.cdm[key] == true then
+    return true
+  end
+  return false
+end
+
+--- True when we should press Mark/Sting now (missing, or Sting inside refresh window).
+local function debuffNeedsApply(state, key, now, refreshWithin)
+  refreshWithin = refreshWithin or 0
+  -- CDM down → apply.
+  if state.cdm and state.cdm[key] == false then
+    return true
+  end
+  local exp = debuffExpiresAt(state, key)
+  if exp ~= nil then
+    -- Proactive: show Sting while rem <= refreshWithin so it doesn't snap in off a CD.
+    return exp <= now + refreshWithin
+  end
+  -- No cast timer: CDM up means leave it (no remaining time to peek); else apply.
+  if state.cdm and state.cdm[key] == true then
+    return false
+  end
+  return true
+end
+
+--- Remaining seconds on cast-timer debuff, or nil.
+local function debuffRemaining(state, key, now)
+  local exp = debuffExpiresAt(state, key)
+  if exp == nil then return nil end
+  return exp - now
+end
+
+--- Still ticking (rem > 0) but inside the early-show window — don't press yet.
+local function debuffExpiring(state, key, now, refreshWithin)
+  local rem = debuffRemaining(state, key, now)
+  if rem == nil then return false, nil end
+  if rem > 0 and rem <= (refreshWithin or 0) then
+    return true, rem
+  end
+  return false, rem
+end
+
+--- alive = hawks still past the press point; covered = hawks outside the amber window.
+-- soonest is seconds until the next press, for a hawk already inside the window.
+local function hawkWindows(state, now)
   local t = timings(state)
-  local margin = t.hawk_margin or 3
-  local n = 0
+  local margin = t.hawk_margin or 1
+  local refresh = t.hawk_refresh or 6
+  local alive, covered, soonest = 0, 0, nil
   local hawks = state.hawks or {}
   for i = 1, 2 do
     local h = hawks[i]
-    if h and h.exp and h.exp - now > margin then
-      n = n + 1
+    if h and h.exp then
+      local rem = h.exp - now
+      if rem >= margin then
+        alive = alive + 1
+        if rem >= refresh then
+          covered = covered + 1
+        else
+          local untilPress = rem - margin
+          if untilPress > 0 and (not soonest or untilPress < soonest) then
+            soonest = untilPress
+          end
+        end
+      end
     end
   end
-  return n
+  return alive, covered, soonest
 end
 
-local function sharedChoice(state, now)
-  if hawksUp(state, now) < 2 then
-    return SPELLS.HAWK
+local function hawksUp(state, now)
+  local alive = hawkWindows(state, now)
+  return alive
+end
+
+--- Seconds until an amber hawk becomes the press, or nil when it is not previewing.
+function Priority.hawkExpiresIn(state, now)
+  local alive, covered, soonest = hawkWindows(state, now or 0)
+  if alive >= 2 and covered < 2 then return soonest end
+  return nil
+end
+
+--- true if usable at current range. nil/missing range data = assume in range (offline tests).
+local function spellInRange(state, key)
+  local range = state.range
+  if not range then return true end
+
+  -- Auto Shot false / dead / melee / far ⇒ never suggest deadzone shots.
+  if Data.HAS_DEADZONE and Data.HAS_DEADZONE[key] then
+    if range.shoot == false then return false end
+    local band = range.band
+    if band == "dead" or band == "melee" or band == "far" then return false end
   end
-  return SPELLS.ARCANE
+
+  local r = range.inRange
+  if not r then return true end
+  local v = r[key]
+  if v == nil then return true end
+  return v and true or false
+end
+
+--- Shared slot, plus amber seconds when Hawk is only an early preview.
+-- Preview is nil for a real Hawk press or for Arcane.
+local function sharedChoice(state, now)
+  local alive, covered, soonest = hawkWindows(state, now)
+  if alive < 2 then
+    return SPELLS.HAWK, nil
+  end
+  -- Both still past the press point, but one is inside the early window.
+  if covered < 2 then
+    return SPELLS.HAWK, soonest
+  end
+  -- Two hawks covered → Arcane, unless Arcane is deadzone/OOR (Hawk has no min range).
+  if not spellInRange(state, SPELLS.ARCANE) and state.hasHawk ~= false then
+    return SPELLS.HAWK, nil
+  end
+  return SPELLS.ARCANE, nil
 end
 
 local function spellReadyTime(state, key, now)
   local free = nextGcdTime(state, now)
   local cd = readyAt(state, key, now)
   return math.max(free, cd)
+end
+
+-- When this spell would finish if started at the earliest legal moment.
+-- Includes the global cooldown and the spell's own cooldown, then the cast or GCD.
+local function finishTime(state, key, now)
+  local tm = timings(state)
+  local dur = (key == SPELLS.AIMED) and (tm.aimed_cast or 2) or (tm.gcd or 1.5)
+  return spellReadyTime(state, key, now) + dur
+end
+
+-- Higher rank loses to an earlier deadline. Arcane sits under Hawk so a hawk
+-- press can take the shared slot; the two still tie in the candidate sort.
+local RANK = {
+  [SPELLS.TRUESHOT] = 0,
+  [SPELLS.MARK] = 1,
+  [SPELLS.STING] = 2,
+  [SPELLS.HAWK] = 3,
+  [SPELLS.ARCANE] = 4,
+  [SPELLS.AIMED] = 5,
+}
+
+--- Absolute time Serpent Sting must be pressed, or nil when it is not tracked.
+-- An expired cast stamp stays due now. CDM "up" must not hide it: that
+-- boolean often stays true for a bit after the aura falls off.
+local function stingDeadline(state, now)
+  if state.hasSting == false or Priority.stingIsImmune(state) then return nil end
+  if state.hasHostileTarget == false or state.targetGUID == nil then return nil end
+  if not spellInRange(state, SPELLS.STING) then return nil end
+  if state.cdm and state.cdm[SPELLS.STING] == false then return now end
+  local exp = debuffExpiresAt(state, SPELLS.STING)
+  if exp == nil then return nil end
+  if exp <= now then return now end
+  return exp
+end
+
+--- Absolute time the next Summon Hawk is due.
+-- A missing hawk is due when the shared cooldown is up. Both up: margin before the older expiry.
+local function hawkDeadline(state, now)
+  if state.hasHawk == false then return nil end
+  if not spellInRange(state, SPELLS.HAWK) then return nil end
+  if hawksUp(state, now) < 2 then
+    return readyAt(state, SPELLS.HAWK, now)
+  end
+  local margin = timings(state).hawk_margin or 1
+  local soonest = nil
+  local hawks = state.hawks or {}
+  for i = 1, 2 do
+    local h = hawks[i]
+    if h and h.exp then
+      local press = h.exp - margin
+      if not soonest or press < soonest then soonest = press end
+    end
+  end
+  if soonest and soonest < now then return now end
+  return soonest
+end
+
+local function missesDeadline(at, finish)
+  return at ~= nil and at < finish - 0.0001
+end
+
+--- Higher-priority presses this spell would still be occupying.
+-- Returns .sting / .hawk absolute times, either of which may be nil.
+local function blockedBy(state, key, now)
+  local finish = finishTime(state, key, now)
+  local reasons = {}
+  if (RANK[key] or 99) > RANK[SPELLS.STING] then
+    local at = stingDeadline(state, now)
+    if missesDeadline(at, finish) then reasons.sting = at end
+  end
+  if (RANK[key] or 99) > RANK[SPELLS.HAWK] then
+    local at = hawkDeadline(state, now)
+    if missesDeadline(at, finish) then reasons.hawk = at end
+  end
+  return reasons
 end
 
 --- Evaluate the next spell to press.
@@ -125,6 +375,22 @@ function Priority.evaluate(state, now)
     local follow = Priority.evaluateAt(sim, state.castingUntil)
     if follow then
       follow.duringCast = SPELLS.AIMED
+      -- Expiry countdown must track wall clock, not the frozen cast-end sim time.
+      if follow.key == SPELLS.STING then
+        local refresh = (timings(state).sting_refresh or timings(state).gcd or 2)
+        local expiring, rem = debuffExpiring(state, SPELLS.STING, now, refresh)
+        follow.expiring = expiring
+        follow.expiresIn = (rem and rem > 0) and rem or nil
+        if expiring then follow.ready = false; follow.wait = true end
+      elseif follow.key == SPELLS.HAWK then
+        local rem = Priority.hawkExpiresIn(state, now)
+        if rem then
+          follow.expiring = true
+          follow.expiresIn = rem
+          follow.ready = false
+          follow.wait = true
+        end
+      end
       return follow
     end
   end
@@ -132,55 +398,151 @@ function Priority.evaluate(state, now)
   return Priority.evaluateAt(state, now)
 end
 
+--- Live seconds left on a cast-tracked target debuff (for HUD countdown).
+function Priority.debuffRemaining(state, key, now)
+  return debuffRemaining(state, key, now)
+end
+
 function Priority.evaluateAt(state, now)
   local candidates = {}
+  -- Mark/Sting need a live hostile; skip on corpses, friendlies, or no target.
+  local canDebuff = state.hasHostileTarget ~= false and state.targetGUID ~= nil
+  local order = {
+    [SPELLS.TRUESHOT] = 0,
+    [SPELLS.MARK] = 1,
+    [SPELLS.STING] = 2,
+    [SPELLS.HAWK] = 3,
+    [SPELLS.ARCANE] = 3,
+    [SPELLS.AIMED] = 4,
+  }
 
-  -- Mark
-  if state.hasMark ~= false then -- spell known unless explicitly false
-    if not targetDebuffUp(state, SPELLS.MARK, now) then
-      local when = spellReadyTime(state, SPELLS.MARK, now)
-      candidates[#candidates + 1] = { key = SPELLS.MARK, readyAt = when }
+  local function add(key, extra)
+    local when = spellReadyTime(state, key, now)
+    local row = {
+      key = key,
+      readyAt = when,
+      inRange = spellInRange(state, key),
+      expiring = false,
+      expiresIn = nil,
+    }
+    if extra then
+      for k, v in pairs(extra) do row[k] = v end
+    end
+    candidates[#candidates + 1] = row
+  end
+
+  local t = timings(state)
+
+  -- Trueshot Aura (30m raid buff) — remind whenever missing and known.
+  if state.hasTrueshot ~= false and not state.trueshotActive then
+    add(SPELLS.TRUESHOT)
+  end
+
+  -- Mark (only when missing; 120s, no early refresh)
+  if canDebuff and state.hasMark ~= false then
+    if debuffNeedsApply(state, SPELLS.MARK, now, 0) then
+      add(SPELLS.MARK)
     end
   end
 
-  -- Sting
-  if state.hasSting ~= false then
-    if not targetDebuffUp(state, SPELLS.STING, now) then
-      local when = spellReadyTime(state, SPELLS.STING, now)
-      candidates[#candidates + 1] = { key = SPELLS.STING, readyAt = when }
+  -- Sting: show inside sting_refresh before expiry; mark expiring so HUD warns not to clip ticks.
+  -- An Immune result this fight removes it until combat ends.
+  if canDebuff and state.hasSting ~= false and not Priority.stingIsImmune(state) then
+    local refresh = t.sting_refresh or t.gcd or 2
+    if debuffNeedsApply(state, SPELLS.STING, now, refresh) then
+      local expiring, rem = debuffExpiring(state, SPELLS.STING, now, refresh)
+      add(SPELLS.STING, {
+        expiring = expiring,
+        expiresIn = (rem and rem > 0) and rem or nil,
+      })
     end
   end
 
-  -- Shared hawk / arcane
-  local shared = sharedChoice(state, now)
+  -- Shared hawk / arcane. Early Hawk is amber until the press moment, same as Sting.
+  -- Drop a shared spell that would still be on the GCD when Sting or a hawk press is due.
+  -- Arcane blocked only by that hawk press becomes the hawk preview instead.
+  local shared, preview = sharedChoice(state, now)
+  if shared == SPELLS.ARCANE and state.hasArcane ~= false then
+    local reasons = blockedBy(state, SPELLS.ARCANE, now)
+    if reasons.hawk and not reasons.sting and state.hasHawk ~= false then
+      local wait = reasons.hawk - now
+      shared = SPELLS.HAWK
+      preview = (hawksUp(state, now) >= 2 and wait > 0.05) and wait or nil
+    elseif reasons.sting or reasons.hawk then
+      shared = nil
+    end
+  elseif shared == SPELLS.HAWK and blockedBy(state, SPELLS.HAWK, now).sting then
+    shared = nil
+  end
   if (shared == SPELLS.HAWK and state.hasHawk ~= false) or (shared == SPELLS.ARCANE and state.hasArcane ~= false) then
-    local when = spellReadyTime(state, shared, now)
-    candidates[#candidates + 1] = { key = shared, readyAt = when }
+    if preview then
+      add(shared, { expiring = true, expiresIn = preview })
+    else
+      add(shared)
+    end
   end
 
-  -- Aimed
+  -- Aimed, only when the cast finishes before the next Sting and the next hawk press.
+  -- Start time includes the global cooldown and Aimed's own cooldown.
   if state.hasAimed ~= false then
-    local when = spellReadyTime(state, SPELLS.AIMED, now)
-    candidates[#candidates + 1] = { key = SPELLS.AIMED, readyAt = when }
+    local reasons = blockedBy(state, SPELLS.AIMED, now)
+    if not reasons.sting and not reasons.hawk then
+      add(SPELLS.AIMED)
+    end
+  end
+
+  -- Nothing fits before the next refresh. Show that refresh so the plan does not
+  -- fill with a spell the priority will abandon.
+  if #candidates == 0 then
+    local stingAt = canDebuff and stingDeadline(state, now) or nil
+    local hawkAt = (state.hasHawk ~= false) and hawkDeadline(state, now) or nil
+    local pick, at = nil, nil
+    if stingAt then pick, at = SPELLS.STING, stingAt end
+    if hawkAt then
+      local hawkFinish = math.max(hawkAt, nextGcdTime(state, now)) + (t.gcd or 1.5)
+      local hawkOk = not missesDeadline(stingAt, hawkFinish)
+      if hawkOk and (not at or hawkAt < at) then
+        pick, at = SPELLS.HAWK, hawkAt
+      end
+    end
+    if pick then
+      local wait = at - now
+      local early = wait > 0.05
+      add(pick, { expiring = early, expiresIn = early and wait or nil })
+    end
   end
 
   if #candidates == 0 then
     return nil
   end
 
+  -- Prefer in-range; press-now non-expiring beats early Sting (don't clip ticks);
+  -- otherwise soonest readyAt so amber Sting still appears before a far CD; then order.
   table.sort(candidates, function(a, b)
-    if a.readyAt == b.readyAt then
-      -- Prefer earlier priority list order on ties.
-      local order = { [SPELLS.MARK] = 1, [SPELLS.STING] = 2, [SPELLS.HAWK] = 3, [SPELLS.ARCANE] = 3, [SPELLS.AIMED] = 4 }
-      return (order[a.key] or 99) < (order[b.key] or 99)
+    if a.inRange ~= b.inRange then
+      return a.inRange and not b.inRange
     end
-    return a.readyAt < b.readyAt
+    local aPress = a.readyAt <= now + 0.05 and not a.expiring
+    local bPress = b.readyAt <= now + 0.05 and not b.expiring
+    if aPress ~= bPress then
+      return aPress
+    end
+    if a.readyAt ~= b.readyAt then
+      return a.readyAt < b.readyAt
+    end
+    if a.expiring ~= b.expiring then
+      return not a.expiring and b.expiring
+    end
+    return (order[a.key] or 99) < (order[b.key] or 99)
   end)
 
   local best = candidates[1]
-  local ready = best.readyAt <= now + 0.05 and gcdReady(state, now)
-  -- Recheck: if best.readyAt is in the future, it's a wait.
-  if best.readyAt > now + 0.05 then
+  local ready = best.inRange and best.readyAt <= now + 0.05 and gcdReady(state, now)
+  if best.readyAt > now + 0.05 or not best.inRange then
+    ready = false
+  end
+  -- Still ticking: show as upcoming, not press-now (avoids clipping the last tick).
+  if best.expiring then
     ready = false
   end
 
@@ -189,6 +551,10 @@ function Priority.evaluateAt(state, now)
     ready = ready,
     readyAt = best.readyAt,
     wait = not ready,
+    outOfRange = not best.inRange,
+    rangeBand = state.range and state.range.band or nil,
+    expiring = best.expiring and true or false,
+    expiresIn = best.expiresIn,
   }
 end
 
@@ -211,6 +577,10 @@ function Priority.applyCast(state, key, castTime, now)
     state.castingKey = nil
     state.castingUntil = castTime
     state.gcdUntil = castTime + t.gcd
+  end
+
+  if key == SPELLS.TRUESHOT then
+    state.trueshotActive = true
   end
 
   if key == SPELLS.MARK or key == SPELLS.STING then
@@ -264,6 +634,13 @@ function Priority.queue(state, now, depth)
   local results = {}
   local sim = copyTable(state)
   local t = now
+  -- Already casting Aimed: the queue is the plan after it lands, same as the main icon.
+  if sim.castingKey == SPELLS.AIMED and (sim.castingUntil or 0) > t then
+    t = sim.castingUntil
+    sim.castingKey = nil
+    sim.castingUntil = t
+    sim.gcdUntil = math.max(sim.gcdUntil or 0, t)
+  end
 
   for i = 1, depth + 1 do
     local sug = Priority.evaluateAt(sim, t)
@@ -271,6 +648,10 @@ function Priority.queue(state, now, depth)
     results[#results + 1] = sug
     -- Advance to when this cast happens, apply it, then continue after GCD/cast.
     local castAt = math.max(t, sug.readyAt)
+    -- Amber Sting / Hawk is shown early. The simulated press waits until it clears.
+    if sug.expiring and sug.expiresIn and sug.expiresIn > 0 then
+      castAt = math.max(castAt, t + sug.expiresIn)
+    end
     Priority.applyCast(sim, sug.key, castAt, castAt)
     local tm = timings(sim)
     if sug.key == SPELLS.AIMED then

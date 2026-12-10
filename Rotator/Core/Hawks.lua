@@ -254,12 +254,12 @@ function Hawks.snapshot(tracker, now)
 end
 
 function Hawks.countUp(tracker, now, margin)
-  margin = margin or (Data and Data.DEFAULTS.hawk_margin) or 3
+  margin = margin or (Data and Data.DEFAULTS.hawk_margin) or 1
   Hawks.prune(tracker, now)
   local n = 0
   for i = 1, MAX do
     local h = tracker.active[i]
-    if h and h.exp and (h.exp - now) > margin then
+    if h and h.exp and (h.exp - now) >= margin then
       n = n + 1
     elseif h and h.pending then
       -- Pending hawk counts as up (about to arrive).

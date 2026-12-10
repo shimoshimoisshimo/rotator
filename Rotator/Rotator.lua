@@ -120,6 +120,8 @@ local function printHelp()
   print("  /rotator probe [on|off]")
   print("  /rotator aspect   — debug Aspect of the Hawk detection")
   print("  /rotator cdm      — debug Cooldown Manager Mark/Sting tracking")
+  print("  /rotator range    — debug Auto Shot / deadzone / per-spell range")
+  print("  /rotator binds    — debug action-bar keybinds for tracked spells")
   print("  /rotator help")
 end
 
@@ -175,6 +177,26 @@ local function onSlash(msg)
     else
       print("|cff00ff00Rotator:|r CDM module not ready")
     end
+  elseif cmd == "range" then
+    if ns.Range and ns.Range.Debug then
+      print("|cff00ff00Rotator range debug:|r")
+      for _, line in ipairs(ns.Range.Debug()) do
+        print("  " .. line)
+      end
+      if ns.HUD then ns.HUD.Refresh() end
+    else
+      print("|cff00ff00Rotator:|r Range module not ready")
+    end
+  elseif cmd == "binds" or cmd == "keybinds" then
+    if ns.Keybinds and ns.Keybinds.Debug then
+      print("|cff00ff00Rotator keybinds:|r")
+      for _, line in ipairs(ns.Keybinds.Debug()) do
+        print("  " .. line)
+      end
+      if ns.HUD then ns.HUD.Refresh() end
+    else
+      print("|cff00ff00Rotator:|r Keybinds module not ready")
+    end
   else
     printHelp()
   end
@@ -197,6 +219,7 @@ loader:SetScript("OnEvent", function(_, event, name)
       return
     end
     ns.State.Init()
+    if ns.Keybinds and ns.Keybinds.Init then ns.Keybinds.Init() end
     ns.HUD.Init()
     print("|cff00ff00Rotator:|r BM Turret HUD ready. /rotator help")
   end
