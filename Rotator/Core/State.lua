@@ -30,7 +30,11 @@ local state = {
   hasHawk = true,
   hasArcane = true,
   hasAimed = true,
+  hasMulti = true,
   hasBestialWrath = true,
+  hasSniper = false,
+  spec = "bm", -- "mm" when Marksmanship has the most talent points
+  talentPoints = {}, -- bm / mm / sv, filled when the client can be read
   hasRapidFire = true,
   hasAspectHawk = true,
   aspectHawkActive = false, -- set from casts / out-of-combat aura scan
@@ -234,29 +238,200 @@ local function scanTrueshotAura()
   return nil
 end
 
-local function playerKnowsTrueshot()
-  if not Data.TRUESHOT_IDS then return false end
-  for id in pairs(Data.TRUESHOT_IDS) do
-    if IsPlayerSpell then
-      local ok, known = pcall(IsPlayerSpell, id)
-      if ok and known and not isSecret(known) then return true end
-    end
-    if C_SpellBook and C_SpellBook.IsSpellKnown then
-      local ok, known = pcall(C_SpellBook.IsSpellKnown, id)
-      if ok and known and not isSecret(known) then return true end
-    end
-    if IsSpellKnown then
-      local ok, known = pcall(IsSpellKnown, id)
-      if ok and known and not isSecret(known) then return true end
-    end
+--- true / false when a spell API answered, nil when every lookup was unreadable.
+local function spellKnown(spellID)
+  if not spellID then return nil end
+  local saw = false
+  local function one(fn)
+    if type(fn) ~= "function" then return nil end
+    local ok, known = pcall(fn, spellID)
+    if not ok or known == nil or isSecret(known) then return nil end
+    saw = true
+    if known then return true end
+    return false
   end
-  -- APIs missing / secret: keep previous hasTrueshot (default true).
+  if one(IsPlayerSpell) == true then return true end
+  if C_SpellBook and one(C_SpellBook.IsSpellKnown) == true then return true end
+  if one(IsSpellKnown) == true then return true end
+  if saw then return false end
   return nil
 end
 
+local function playerKnowsAny(idMap)
+  if type(idMap) ~= "table" then return nil end
+  local sawFalse = false
+  for id in pairs(idMap) do
+    local known = spellKnown(id)
+    if known == true then return true end
+    if known == false then sawFalse = true end
+  end
+  if sawFalse then return false end
+  return nil
+end
+
+local function tabKey(name, index)
+  if type(name) == "string" and not isSecret(name) then
+    local lower = name:lower()
+    if lower:find("marksmanship", 1, true) then return "mm" end
+    if lower:find("beast", 1, true) then return "bm" end
+    if lower:find("survival", 1, true) then return "sv" end
+  end
+  if index == 1 then return "bm" end
+  if index == 2 then return "mm" end
+  if index == 3 then return "sv" end
+  return nil
+end
+
+local function traitConfigID()
+  if C_ClassTalents and C_ClassTalents.GetActiveConfigID then
+    local ok, id = pcall(C_ClassTalents.GetActiveConfigID)
+    if ok and plainNumber(id) then return id end
+  end
+  if C_SpecializationInfo and C_SpecializationInfo.GetActiveSpecGroup
+      and C_SpecializationInfo.GetCombatConfigIDForSpecGroup then
+    local okG, group = pcall(C_SpecializationInfo.GetActiveSpecGroup)
+    if okG and plainNumber(group) then
+      local okC, id = pcall(C_SpecializationInfo.GetCombatConfigIDForSpecGroup, group)
+      if okC and plainNumber(id) then return id end
+    end
+  end
+  return nil
+end
+
+--- Points per tree from Forever's trait talent config. Missing tabs count as 0.
+local function traitPoints()
+  if not (C_Traits and C_Traits.GetConfigInfo and C_Traits.GetGroupDisplayInfoByTreeID
+      and C_Traits.GetGroupCurrencyInfo) then
+    return nil
+  end
+  local configID = traitConfigID()
+  if not configID then return nil end
+  local okInfo, info = pcall(C_Traits.GetConfigInfo, configID)
+  if not okInfo or isSecret(info) or type(info) ~= "table" or type(info.treeIDs) ~= "table" then
+    return nil
+  end
+  local treeID = info.treeIDs[1]
+  if not plainNumber(treeID) then return nil end
+  local okGroups, groups = pcall(C_Traits.GetGroupDisplayInfoByTreeID, treeID)
+  if not okGroups or isSecret(groups) or type(groups) ~= "table" then return nil end
+
+  local tabs = {}
+  for _, g in ipairs(groups) do
+    if type(g) == "table" and not isSecret(g) and plainNumber(g.groupID) then
+      local name = g.displayName or g.name
+      if isSecret(name) then name = nil end
+      tabs[#tabs + 1] = {
+        groupID = g.groupID,
+        name = type(name) == "string" and name or nil,
+        order = plainNumber(g.orderIndex) and g.orderIndex or #tabs,
+      }
+    end
+  end
+  if #tabs == 0 then return nil end
+  table.sort(tabs, function(a, b) return a.order < b.order end)
+
+  local ids = {}
+  for i = 1, #tabs do ids[i] = tabs[i].groupID end
+  local okCur, currencies = pcall(C_Traits.GetGroupCurrencyInfo, configID, ids)
+  if not okCur or isSecret(currencies) or type(currencies) ~= "table" then return nil end
+
+  local spentByGroup = {}
+  for _, row in ipairs(currencies) do
+    if type(row) == "table" and not isSecret(row) and plainNumber(row.traitNodeGroupID) then
+      local spent = 0
+      if type(row.currencyInfos) == "table" then
+        for _, c in ipairs(row.currencyInfos) do
+          if type(c) == "table" and plainNumber(c.spent) then
+            spent = spent + c.spent
+          end
+        end
+      end
+      spentByGroup[row.traitNodeGroupID] = spent
+    end
+  end
+
+  local function spentFor(groupID)
+    local spent = spentByGroup[groupID]
+    if spent == nil then return 0 end
+    return spent
+  end
+
+  local points = {}
+  for _, tab in ipairs(tabs) do
+    local key = tabKey(tab.name, nil)
+    if key and points[key] == nil then
+      points[key] = spentFor(tab.groupID)
+    end
+  end
+  if points.bm == nil or points.mm == nil or points.sv == nil then
+    if #tabs < 3 then return nil end
+    points = {
+      bm = spentFor(tabs[1].groupID),
+      mm = spentFor(tabs[2].groupID),
+      sv = spentFor(tabs[3].groupID),
+    }
+  end
+  return points
+end
+
+local function classicPoints()
+  if type(GetTalentTabInfo) ~= "function" then return nil end
+  local points = {}
+  for i = 1, 3 do
+    local ok, a, b, c, d, e = pcall(GetTalentTabInfo, i)
+    local pts, name = nil, nil
+    if ok then
+      if type(b) == "string" and not isSecret(b) and plainNumber(e) then
+        pts, name = e, b
+      elseif type(a) == "string" and not isSecret(a) and plainNumber(c) then
+        pts, name = c, a
+      end
+    end
+    local key = tabKey(name, i)
+    if key and pts ~= nil then points[key] = pts end
+  end
+  if points.bm == nil or points.mm == nil or points.sv == nil then return nil end
+  return points
+end
+
+local function refreshSpec()
+  local points = traitPoints() or classicPoints()
+  local sum = points and ((points.bm or 0) + (points.mm or 0) + (points.sv or 0)) or 0
+  -- An all-zero tree on a character who already has a capstone is a bad read.
+  local zerosLie = sum == 0 and (state.hasSniper == true or state.hasBestialWrath == true)
+  if points and not zerosLie then
+    state.talentPoints = points
+    local spec = Priority.specFromPoints(points.bm, points.mm, points.sv)
+    if spec then state.spec = spec end
+    -- The 31-point Marksmanship talent is Sniper Shot. A failed spell-id
+    -- lookup must not hide it once that many points are actually spent.
+    if (points.mm or 0) >= 31 then
+      state.hasSniper = true
+    end
+    return
+  end
+  -- GetTalentTabInfo is gone on Forever. The 31-point spells still answer.
+  if state.hasSniper == true and state.hasBestialWrath == false then
+    state.spec = "mm"
+  elseif state.hasBestialWrath == true and state.hasSniper == false then
+    state.spec = "bm"
+  end
+end
+
+local function refreshKnownSpells()
+  local sniper = playerKnowsAny(Data.SNIPER_IDS)
+  if sniper ~= nil then state.hasSniper = sniper end
+  local wrath = spellKnown(Data.SPELL_IDS.bestial_wrath)
+  if wrath ~= nil then state.hasBestialWrath = wrath end
+  local multi = playerKnowsAny(Data.MULTI_IDS)
+  if multi ~= nil then state.hasMulti = multi end
+  local trueshot = playerKnowsAny(Data.TRUESHOT_IDS)
+  if trueshot ~= nil then state.hasTrueshot = trueshot end
+end
+
 local function refreshTrueshot()
-  local known = playerKnowsTrueshot()
-  if known ~= nil then state.hasTrueshot = known end
+  refreshKnownSpells()
+  refreshSpec()
   local scanned = scanTrueshotAura()
   if scanned ~= nil then
     state.trueshotActive = scanned
@@ -297,6 +472,17 @@ function State.DebugAspect()
   return lines
 end
 
+function State.DebugSpec()
+  local pts = state.talentPoints or {}
+  return {
+    "spec=" .. tostring(state.spec),
+    "points bm=" .. tostring(pts.bm) .. " mm=" .. tostring(pts.mm) .. " sv=" .. tostring(pts.sv),
+    "hasSniper=" .. tostring(state.hasSniper),
+    "hasBestialWrath=" .. tostring(state.hasBestialWrath),
+    "hasTrueshot=" .. tostring(state.hasTrueshot),
+  }
+end
+
 local function learnCooldown(key, spellID)
   if state.inCombat then return end
   if not C_Spell or not C_Spell.GetSpellCooldown then return end
@@ -308,14 +494,135 @@ local function learnCooldown(key, spellID)
   RotatorDB.learned = RotatorDB.learned or {}
   if key == SPELLS.HAWK or key == SPELLS.ARCANE then
     RotatorDB.learned.shared_cd = duration
+    if key == SPELLS.ARCANE then
+      RotatorDB.learned.arcane_cd = duration
+    end
   elseif key == SPELLS.AIMED then
     RotatorDB.learned.aimed_cd = duration
+  elseif key == SPELLS.MULTI then
+    RotatorDB.learned.multi_cd = duration
+  elseif key == SPELLS.SNIPER then
+    RotatorDB.learned.sniper_cd = duration
   elseif key == SPELLS.BESTIAL_WRATH then
     RotatorDB.learned.bestial_wrath_cd = duration
   elseif key == SPELLS.RAPID_FIRE then
     RotatorDB.learned.rapid_fire_cd = duration
   end
   mergeTimings()
+end
+
+local tooltipCooldownDone = false
+local tooltipCooldownAt = 0
+local spellTip
+
+local function tooltipSpellRows()
+  local function sortedIds(set)
+    local ids = {}
+    for id in pairs(set or {}) do
+      ids[#ids + 1] = id
+    end
+    table.sort(ids)
+    return ids
+  end
+  return {
+    { field = "arcane_cd", ids = { Data.SPELL_IDS.arcane } },
+    { field = "aimed_cd", ids = { Data.SPELL_IDS.aimed } },
+    { field = "multi_cd", ids = sortedIds(Data.MULTI_IDS) },
+    { field = "sniper_cd", ids = sortedIds(Data.SNIPER_IDS) },
+    { field = "bestial_wrath_cd", ids = { Data.SPELL_IDS.bestial_wrath } },
+    { field = "rapid_fire_cd", ids = { Data.SPELL_IDS.rapid_fire } },
+  }
+end
+
+local function addTooltipText(parts, text)
+  if type(text) == "string" and text ~= "" and not isSecret(text) then
+    parts[#parts + 1] = text
+  end
+end
+
+local function hiddenTooltipText(spellID)
+  if not CreateFrame or not GameTooltipTemplate then return nil end
+  if not spellTip then
+    local parent = WorldFrame or UIParent
+    if not parent then return nil end
+    spellTip = CreateFrame("GameTooltip", "RotatorSpellTip", nil, "GameTooltipTemplate")
+    spellTip:SetOwner(parent, "ANCHOR_NONE")
+  end
+  spellTip:ClearLines()
+  if not spellTip.SetSpellByID then return nil end
+  local ok = pcall(spellTip.SetSpellByID, spellTip, spellID)
+  if not ok or not spellTip.NumLines then return nil end
+  local parts = {}
+  for i = 1, spellTip:NumLines() do
+    local left = _G["RotatorSpellTipTextLeft" .. i]
+    local right = _G["RotatorSpellTipTextRight" .. i]
+    if left and left.GetText then addTooltipText(parts, left:GetText()) end
+    if right and right.GetText then addTooltipText(parts, right:GetText()) end
+  end
+  spellTip:Hide()
+  if #parts == 0 then return nil end
+  return table.concat(parts, "\n")
+end
+
+local function cooldownFromSpell(spellID)
+  local parts = {}
+  if C_Spell and C_Spell.GetSpellDescription then
+    local ok, desc = pcall(C_Spell.GetSpellDescription, spellID)
+    if ok then addTooltipText(parts, desc) end
+  end
+  if C_TooltipInfo and C_TooltipInfo.GetSpellByID then
+    local ok, tip = pcall(C_TooltipInfo.GetSpellByID, spellID)
+    if ok and type(tip) == "table" and not isSecret(tip) and type(tip.lines) == "table" and not isSecret(tip.lines) then
+      for i = 1, #tip.lines do
+        local line = tip.lines[i]
+        if type(line) == "table" and not isSecret(line) then
+          addTooltipText(parts, line.leftText)
+          addTooltipText(parts, line.rightText)
+        end
+      end
+    end
+  end
+  local parsed = #parts > 0 and Data.CooldownFromTooltip(table.concat(parts, "\n"))
+  if parsed then return parsed end
+  local hidden = hiddenTooltipText(spellID)
+  if hidden then return Data.CooldownFromTooltip(hidden) end
+  return nil
+end
+
+function State.ReadSpellCooldown(spellID)
+  if type(spellID) ~= "number" then return nil end
+  return cooldownFromSpell(spellID)
+end
+
+local function learnTooltipCooldowns()
+  if state.inCombat or tooltipCooldownDone then return end
+  local now = GetTime and GetTime() or 0
+  if now - tooltipCooldownAt < 2 then return end
+  tooltipCooldownAt = now
+  RotatorDB = RotatorDB or {}
+  RotatorDB.learned = RotatorDB.learned or {}
+  local pending = false
+  local changed = false
+  for _, row in ipairs(tooltipSpellRows()) do
+    local found
+    for i = #row.ids, 1, -1 do
+      local cd = row.ids[i] and cooldownFromSpell(row.ids[i])
+      if cd then
+        found = cd
+        break
+      end
+    end
+    if found then
+      if RotatorDB.learned[row.field] ~= found then
+        RotatorDB.learned[row.field] = found
+        changed = true
+      end
+    else
+      pending = true
+    end
+  end
+  if changed then mergeTimings() end
+  if not pending then tooltipCooldownDone = true end
 end
 
 local function learnHawkLifetime(spellID)
@@ -400,7 +707,7 @@ end
 local function syncOom()
   local oom = {}
   for key, id in pairs(Data.SPELL_IDS or {}) do
-    if key ~= SPELLS.AUTO_SHOT then
+    if key ~= SPELLS.AUTO_SHOT and not Data.IsTrackingKey(key) then
       local v = spellIsOom(id)
       if v ~= nil then oom[key] = v end
     end
@@ -457,6 +764,13 @@ local function onCastSucceeded(spellID)
   -- Auto Shot is not on the GCD and Forever has no Auto Shot clipping; ignore it entirely.
   if key == SPELLS.AUTO_SHOT then return end
 
+  -- Tracking is a separate indicator. Don't treat the cast as a rotational GCD.
+  if Data.IsTrackingKey(key) then
+    if ns.Tracking and ns.Tracking.NoteCast then ns.Tracking.NoteCast(spellID) end
+    if ns.HUD then ns.HUD.Refresh() end
+    return
+  end
+
   -- Aspects: only one active; track Hawk from casts (works even when aura ID rank differs).
   if key == SPELLS.ASPECT_HAWK then
     state.aspectHawkActive = true
@@ -484,16 +798,25 @@ local function onCastSucceeded(spellID)
   end
 
   local t = mergeTimings()
-  state.lastCast[key] = now
+  local previous = state.lastCast[key]
+  local castLen = (key == SPELLS.AIMED and t.aimed_cast) or (key == SPELLS.SNIPER and t.sniper_cast)
+  -- Aimed and Sniper stamp the cooldown at START. Success is the end of the cast.
+  local keptStart = castLen and previous and (now - previous) <= (castLen + 0.75)
+  if not keptStart then
+    state.lastCast[key] = now
+  end
 
   if key == SPELLS.HAWK or key == SPELLS.ARCANE then
     state.lastShared = now
     state.gcdUntil = now + t.gcd
     state.castingKey = nil
     state.castingUntil = now
-  elseif key == SPELLS.AIMED then
-    -- Cast may already be tracked via START; ensure CD stamp.
-    state.gcdUntil = math.max(state.gcdUntil or 0, now + t.gcd)
+  elseif castLen then
+    state.castingKey = nil
+    state.castingUntil = now
+    if (state.gcdUntil or 0) < now then
+      state.gcdUntil = now
+    end
   else
     state.gcdUntil = now + t.gcd
     state.castingKey = nil
@@ -523,7 +846,8 @@ local function onCastSucceeded(spellID)
   end
 
   if key == SPELLS.BESTIAL_WRATH or key == SPELLS.RAPID_FIRE
-      or key == SPELLS.AIMED or key == SPELLS.HAWK or key == SPELLS.ARCANE then
+      or key == SPELLS.AIMED or key == SPELLS.MULTI or key == SPELLS.SNIPER
+      or key == SPELLS.HAWK or key == SPELLS.ARCANE then
     learnCooldown(key, spellID)
   end
 
@@ -535,12 +859,13 @@ end
 local function onCastStart(spellID)
   local now = GetTime()
   local key = resolveSpellKey(spellID)
-  if key ~= SPELLS.AIMED then return end
   local t = mergeTimings()
-  state.castingKey = SPELLS.AIMED
-  state.castingUntil = now + t.aimed_cast
+  local len = (key == SPELLS.AIMED and t.aimed_cast) or (key == SPELLS.SNIPER and t.sniper_cast)
+  if not len then return end
+  state.castingKey = key
+  state.castingUntil = now + len
   state.gcdUntil = now + t.gcd
-  state.lastCast[SPELLS.AIMED] = now
+  state.lastCast[key] = now
   if ns.HUD then ns.HUD.Refresh() end
 end
 
@@ -614,6 +939,12 @@ local function onCombat(entering)
   if ns.HUD then ns.HUD.Refresh() end
 end
 
+local function syncCdAlerts()
+  if ns.TestMode and ns.TestMode.Snapshot then
+    state.cdAlert = ns.TestMode.Snapshot()
+  end
+end
+
 function State.Get()
   local now = GetTime and GetTime() or 0
   updateTarget() -- death does not always fire PLAYER_TARGET_CHANGED
@@ -621,7 +952,9 @@ function State.Get()
   syncHawks(now)
   refreshAspectHawk()
   refreshTrueshot()
+  learnTooltipCooldowns()
   syncCDM()
+  syncCdAlerts()
   syncRange()
   syncOom()
   return state
@@ -634,6 +967,7 @@ function State.Evaluate(now)
   syncHawks(now)
   refreshTrueshot()
   syncCDM()
+  syncCdAlerts()
   syncRange()
   syncOom()
   return Priority.evaluate(state, now), Priority.queue(state, now, 2), Priority.cooldownRow(state, now)
@@ -660,6 +994,11 @@ function State.Init()
   frame:RegisterUnitEvent("UNIT_SPELLCAST_INTERRUPTED", "player")
   frame:RegisterUnitEvent("UNIT_SPELLCAST_FAILED", "player")
   frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+  frame:RegisterEvent("CHARACTER_POINTS_CHANGED")
+  frame:RegisterEvent("PLAYER_TALENT_UPDATE")
+  frame:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
+  frame:RegisterEvent("TRAIT_CONFIG_UPDATED")
+  frame:RegisterEvent("TRAIT_TREE_CURRENCY_INFO_UPDATED")
   frame:RegisterUnitEvent("UNIT_AURA", "player")
   frame:RegisterUnitEvent("UNIT_COMBAT", "target")
 
@@ -670,6 +1009,8 @@ function State.Init()
       onCombat(false)
       refreshAspectHawk()
       refreshTrueshot()
+      if ns.Tracking and ns.Tracking.SyncMacro then ns.Tracking.SyncMacro() end
+      learnTooltipCooldowns()
       if ns.HUD then ns.HUD.Refresh() end
     elseif event == "PLAYER_DEAD" then
       Hawks.clear(tracker)
@@ -681,6 +1022,7 @@ function State.Init()
       if ns.HUD then ns.HUD.Refresh() end
     elseif event == "PLAYER_TARGET_CHANGED" then
       updateTarget()
+      if ns.Tracking and ns.Tracking.SyncMacro then ns.Tracking.SyncMacro() end
       if ns.HUD then ns.HUD.Refresh() end
     elseif event == "PLAYER_TOTEM_UPDATE" then
       onTotemChanged(...)
@@ -691,11 +1033,17 @@ function State.Init()
       local _, _, spellID = ...
       onCastStart(spellID)
     elseif event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED" then
-      if state.castingKey == SPELLS.AIMED then
+      if state.castingKey == SPELLS.AIMED or state.castingKey == SPELLS.SNIPER then
         state.castingKey = nil
         state.castingUntil = GetTime()
         if ns.HUD then ns.HUD.Refresh() end
       end
+    elseif event == "CHARACTER_POINTS_CHANGED" or event == "PLAYER_TALENT_UPDATE"
+        or event == "ACTIVE_TALENT_GROUP_CHANGED" or event == "TRAIT_CONFIG_UPDATED"
+        or event == "TRAIT_TREE_CURRENCY_INFO_UPDATED" then
+      tooltipCooldownDone = false
+      refreshTrueshot()
+      if ns.HUD then ns.HUD.Refresh() end
     elseif event == "UNIT_COMBAT" then
       local unit, action, _, _, school = ...
       onUnitCombat(unit, action, school)
@@ -710,11 +1058,15 @@ function State.Init()
       mergeTimings()
       refreshAspectHawk()
       refreshTrueshot()
+      if ns.Tracking and ns.Tracking.SyncMacro then ns.Tracking.SyncMacro() end
+      learnTooltipCooldowns()
       if ns.HUD then ns.HUD.Refresh() end
     end
   end)
 
   State._frame = frame
+  if ns.Tracking and ns.Tracking.SyncMacro then ns.Tracking.SyncMacro() end
+  learnTooltipCooldowns()
 end
 
 function State.ResetSession()

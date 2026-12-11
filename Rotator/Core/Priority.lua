@@ -27,8 +27,86 @@ local function timings(state)
   return t
 end
 
-local function readyAt(state, key, now)
+local function isSharedShot(key)
+  return key == SPELLS.AIMED or key == SPELLS.MULTI
+end
+
+local function shotCastAt(state, key)
+  local last = state.lastCast and state.lastCast[key]
+  if type(last) == "number" then return last end
+  return nil
+end
+
+--- Later of Aimed Shot and Multi-Shot. The cooldown length belongs to that press.
+local function latestShotPress(state)
+  local aimedAt = shotCastAt(state, SPELLS.AIMED)
+  local multiAt = shotCastAt(state, SPELLS.MULTI)
+  if aimedAt and multiAt then
+    if multiAt > aimedAt then return multiAt, SPELLS.MULTI end
+    return aimedAt, SPELLS.AIMED
+  end
+  if aimedAt then return aimedAt, SPELLS.AIMED end
+  if multiAt then return multiAt, SPELLS.MULTI end
+  return nil, nil
+end
+
+--- Both spells stay down until every press of either has finished its own cooldown.
+local function shotSharedReady(state, now)
   local t = timings(state)
+  local aimedAt = shotCastAt(state, SPELLS.AIMED)
+  local multiAt = shotCastAt(state, SPELLS.MULTI)
+  if not aimedAt and not multiAt then return now end
+  local ready = now
+  if aimedAt then
+    local at = aimedAt + (t.aimed_cd or 6)
+    if at > ready then ready = at end
+  end
+  if multiAt then
+    local at = multiAt + (t.multi_cd or 10)
+    if at > ready then ready = at end
+  end
+  return ready
+end
+
+local function validAlert(alert)
+  return type(alert) == "table" and type(alert.readyAt) == "number" and type(alert.at) == "number"
+end
+
+--- Essential alerts. A shared shot uses the alert for the spell that was pressed,
+-- so Multi-Shot's tooltip does not lengthen an Aimed Shot press.
+local function alertFor(state, key)
+  local alerts = state.cdAlert
+  if not isSharedShot(key) then
+    local alert = type(alerts) == "table" and alerts[key]
+    if validAlert(alert) then return alert end
+    return nil
+  end
+  if type(alerts) ~= "table" then return nil end
+  local _, pressed = latestShotPress(state)
+  if pressed then
+    local alert = alerts[pressed]
+    if validAlert(alert) then return alert end
+    return nil
+  end
+  local aimed, multi = alerts[SPELLS.AIMED], alerts[SPELLS.MULTI]
+  if validAlert(aimed) and validAlert(multi) then
+    if multi.at > aimed.at then return multi end
+    return aimed
+  end
+  if validAlert(aimed) then return aimed end
+  if validAlert(multi) then return multi end
+  return nil
+end
+
+local function fromCast(state, key, now)
+  local t = timings(state)
+
+  -- Marksmanship Arcane is its own cooldown. BM Arcane shares with Summon Hawk.
+  if key == SPELLS.ARCANE and state.spec == "mm" then
+    local last = state.lastCast and state.lastCast[key]
+    if not last then return now end
+    return last + (t.arcane_cd or t.shared_cd or 6)
+  end
 
   -- Hawk and Arcane share one cooldown; check that even if this key was never cast.
   if key == SPELLS.HAWK or key == SPELLS.ARCANE then
@@ -38,11 +116,16 @@ local function readyAt(state, key, now)
     return shared + t.shared_cd
   end
 
+  -- Aimed Shot and Multi-Shot share one cooldown. Either press locks both.
+  if isSharedShot(key) then
+    return shotSharedReady(state, now)
+  end
+
   local last = state.lastCast and state.lastCast[key]
   if not last then return now end
 
-  if key == SPELLS.AIMED then
-    return last + t.aimed_cd
+  if key == SPELLS.SNIPER then
+    return last + (t.sniper_cd or 15)
   end
   if key == SPELLS.BESTIAL_WRATH then
     return last + t.bestial_wrath_cd
@@ -51,6 +134,48 @@ local function readyAt(state, key, now)
     return last + t.rapid_fire_cd
   end
   return last
+end
+
+-- Time of the cast that the fallback cooldown is counting from.
+local function castStamp(state, key)
+  if key == SPELLS.HAWK or (key == SPELLS.ARCANE and state.spec ~= "mm") then
+    return state.lastShared
+  end
+  if isSharedShot(key) then
+    return latestShotPress(state)
+  end
+  return state.lastCast and state.lastCast[key]
+end
+
+local function readyAt(state, key, now)
+  local castReady = fromCast(state, key, now)
+  local alert = alertFor(state, key)
+  if not alert then
+    return castReady
+  end
+  local castAt = castStamp(state, key)
+  -- A later press, including one the queue only simulated, has not been alerted yet.
+  if type(castAt) == "number" and castAt > alert.at + 0.05 then
+    return castReady
+  end
+  -- The alert already said ready, and the cast landed on that same moment.
+  if type(castAt) == "number" and alert.readyAt <= alert.at + 0.05 and castAt >= alert.at - 0.05 then
+    return castReady
+  end
+  if not isSharedShot(key) then return alert.readyAt end
+  -- The alert times the spell that was pressed. The other spell's lockout still holds both.
+  local otherReady = now
+  local _, pressed = latestShotPress(state)
+  local t = timings(state)
+  if pressed == SPELLS.MULTI then
+    local aimedAt = shotCastAt(state, SPELLS.AIMED)
+    if aimedAt then otherReady = aimedAt + (t.aimed_cd or 6) end
+  elseif pressed == SPELLS.AIMED then
+    local multiAt = shotCastAt(state, SPELLS.MULTI)
+    if multiAt then otherReady = multiAt + (t.multi_cd or 10) end
+  end
+  if alert.readyAt > otherReady then return alert.readyAt end
+  return otherReady
 end
 
 local function isReady(state, key, now)
@@ -284,11 +409,23 @@ local function spellReadyTime(state, key, now)
   return math.max(free, cd)
 end
 
+-- Cast time of Aimed / Sniper, or nil for a GCD spell.
+local function castLength(state, key)
+  local tm = timings(state)
+  if key == SPELLS.AIMED then return tm.aimed_cast or 2 end
+  if key == SPELLS.SNIPER then return tm.sniper_cast or 4 end
+  return nil
+end
+
+local function isCastTime(key)
+  return key == SPELLS.AIMED or key == SPELLS.SNIPER
+end
+
 -- When this spell would finish if started at the earliest legal moment.
 -- Includes the global cooldown and the spell's own cooldown, then the cast or GCD.
 local function finishTime(state, key, now)
   local tm = timings(state)
-  local dur = (key == SPELLS.AIMED) and (tm.aimed_cast or 2) or (tm.gcd or 1.5)
+  local dur = castLength(state, key) or (tm.gcd or 1.5)
   return spellReadyTime(state, key, now) + dur
 end
 
@@ -302,6 +439,16 @@ local RANK = {
   [SPELLS.ARCANE] = 4,
   [SPELLS.AIMED] = 5,
 }
+
+--- "mm" when Marksmanship has strictly the most points, otherwise "bm".
+-- Nil inputs mean the trees could not be read.
+function Priority.specFromPoints(bm, mm, sv)
+  if type(bm) ~= "number" or type(mm) ~= "number" or type(sv) ~= "number" then
+    return nil
+  end
+  if mm > bm and mm > sv then return "mm" end
+  return "bm"
+end
 
 --- Absolute time Serpent Sting must be pressed, or nil when it is not tracked.
 -- An expired cast stamp stays due now. CDM "up" must not hide it: that
@@ -365,8 +512,8 @@ function Priority.evaluate(state, now)
   now = now or 0
   state = state or {}
 
-  -- During Aimed Shot cast, show what follows after it lands.
-  if state.castingKey == SPELLS.AIMED and (state.castingUntil or 0) > now then
+  -- During Aimed or Sniper, show what follows after the cast lands.
+  if isCastTime(state.castingKey) and (state.castingUntil or 0) > now then
     local sim = copyTable(state)
     -- Cast already stamped on START; ensure state reflects completion at castingUntil.
     sim.castingKey = nil
@@ -374,7 +521,7 @@ function Priority.evaluate(state, now)
     sim.gcdUntil = math.max(sim.gcdUntil or 0, state.castingUntil)
     local follow = Priority.evaluateAt(sim, state.castingUntil)
     if follow then
-      follow.duringCast = SPELLS.AIMED
+      follow.duringCast = state.castingKey
       -- Expiry countdown must track wall clock, not the frozen cast-end sim time.
       if follow.key == SPELLS.STING then
         local refresh = (timings(state).sting_refresh or timings(state).gcd or 2)
@@ -403,7 +550,183 @@ function Priority.debuffRemaining(state, key, now)
   return debuffRemaining(state, key, now)
 end
 
+local function presentSuggestion(state, now, candidates, order)
+  if #candidates == 0 then return nil end
+
+  -- Prefer in-range; press-now non-expiring beats early Sting (don't clip ticks);
+  -- otherwise soonest readyAt so amber Sting still appears before a far CD; then order.
+  table.sort(candidates, function(a, b)
+    if a.inRange ~= b.inRange then
+      return a.inRange and not b.inRange
+    end
+    local aPress = a.readyAt <= now + 0.05 and not a.expiring
+    local bPress = b.readyAt <= now + 0.05 and not b.expiring
+    if aPress ~= bPress then
+      return aPress
+    end
+    if a.readyAt ~= b.readyAt then
+      return a.readyAt < b.readyAt
+    end
+    if a.expiring ~= b.expiring then
+      return not a.expiring and b.expiring
+    end
+    return (order[a.key] or 99) < (order[b.key] or 99)
+  end)
+
+  local best = candidates[1]
+  local ready = best.inRange and best.readyAt <= now + 0.05 and gcdReady(state, now)
+  if best.readyAt > now + 0.05 or not best.inRange then
+    ready = false
+  end
+  -- Still ticking: show as upcoming, not press-now (avoids clipping the last tick).
+  if best.expiring then
+    ready = false
+  end
+
+  return {
+    key = best.key,
+    ready = ready,
+    readyAt = best.readyAt,
+    wait = not ready,
+    outOfRange = not best.inRange,
+    rangeBand = state.range and state.range.band or nil,
+    expiring = best.expiring and true or false,
+    expiresIn = best.expiresIn,
+  }
+end
+
+local function markDeadline(state, now)
+  if state.hasMark == false then return nil end
+  if state.hasHostileTarget == false or state.targetGUID == nil then return nil end
+  if not spellInRange(state, SPELLS.MARK) then return nil end
+  if debuffNeedsApply(state, SPELLS.MARK, now, 0) then return now end
+  return nil
+end
+
+local function shotDeadline(state, key, now)
+  if key == SPELLS.ARCANE and state.hasArcane == false then return nil end
+  if key == SPELLS.AIMED and state.hasAimed == false then return nil end
+  if not spellInRange(state, key) then return nil end
+  return readyAt(state, key, now)
+end
+
+-- A lower shot is skipped when a higher one is due before this cast would finish.
+-- Sniper is the exception for Arcane and Aimed: those only block it when they
+-- are already the press. Their 6s cooldowns always come up during a 4s cast,
+-- so a finish-time check would never leave a gap to fill.
+local MM_ABOVE = {
+  [SPELLS.ARCANE] = { SPELLS.MARK, SPELLS.STING },
+  [SPELLS.AIMED] = { SPELLS.MARK, SPELLS.STING, SPELLS.ARCANE },
+  [SPELLS.SNIPER] = { SPELLS.MARK, SPELLS.STING, SPELLS.ARCANE, SPELLS.AIMED },
+}
+
+local function mmDeadline(state, key, now)
+  if key == SPELLS.MARK then return markDeadline(state, now) end
+  if key == SPELLS.STING then return stingDeadline(state, now) end
+  return shotDeadline(state, key, now)
+end
+
+local function mmBlocked(state, key, now)
+  local finish = finishTime(state, key, now)
+  local above = MM_ABOVE[key]
+  if not above then return false end
+  for i = 1, #above do
+    local higher = above[i]
+    local limit = finish
+    if key == SPELLS.SNIPER and (higher == SPELLS.ARCANE or higher == SPELLS.AIMED) then
+      limit = spellReadyTime(state, key, now)
+    end
+    if missesDeadline(mmDeadline(state, higher, now), limit) then
+      return true
+    end
+  end
+  return false
+end
+
+--- Marksmanship: Mark, Sting, Arcane, Aimed, then Sniper while those are not the press.
+local function evaluateMarksmanAt(state, now)
+  local candidates = {}
+  local canDebuff = state.hasHostileTarget ~= false and state.targetGUID ~= nil
+  local order = {
+    [SPELLS.MARK] = 1,
+    [SPELLS.STING] = 2,
+    [SPELLS.ARCANE] = 3,
+    [SPELLS.AIMED] = 4,
+    [SPELLS.SNIPER] = 5,
+  }
+
+  local function add(key, extra)
+    local when = spellReadyTime(state, key, now)
+    local row = {
+      key = key,
+      readyAt = when,
+      inRange = spellInRange(state, key),
+      expiring = false,
+      expiresIn = nil,
+    }
+    if extra then
+      for k, v in pairs(extra) do row[k] = v end
+    end
+    candidates[#candidates + 1] = row
+  end
+
+  local t = timings(state)
+
+  if canDebuff and state.hasMark ~= false then
+    if debuffNeedsApply(state, SPELLS.MARK, now, 0) then
+      add(SPELLS.MARK)
+    end
+  end
+
+  if canDebuff and state.hasSting ~= false and not Priority.stingIsImmune(state) then
+    local refresh = t.sting_refresh or t.gcd or 2
+    if debuffNeedsApply(state, SPELLS.STING, now, refresh) then
+      local expiring, rem = debuffExpiring(state, SPELLS.STING, now, refresh)
+      add(SPELLS.STING, {
+        expiring = expiring,
+        expiresIn = (rem and rem > 0) and rem or nil,
+      })
+    end
+  end
+
+  if state.hasArcane ~= false and not mmBlocked(state, SPELLS.ARCANE, now) then
+    add(SPELLS.ARCANE)
+  end
+  if state.hasAimed ~= false and not mmBlocked(state, SPELLS.AIMED, now) then
+    add(SPELLS.AIMED)
+  end
+  if state.hasSniper == true and not mmBlocked(state, SPELLS.SNIPER, now) then
+    add(SPELLS.SNIPER)
+  end
+
+  if #candidates == 0 then
+    local options = {
+      { SPELLS.MARK, markDeadline(state, now) },
+      { SPELLS.STING, stingDeadline(state, now) },
+      { SPELLS.ARCANE, shotDeadline(state, SPELLS.ARCANE, now) },
+      { SPELLS.AIMED, shotDeadline(state, SPELLS.AIMED, now) },
+    }
+    local pick, at = nil, nil
+    for i = 1, #options do
+      local when = options[i][2]
+      if when and (not at or when < at - 0.0001) then
+        pick, at = options[i][1], when
+      end
+    end
+    if pick then
+      local wait = at - now
+      local early = wait > 0.05
+      add(pick, { expiring = early, expiresIn = early and wait or nil })
+    end
+  end
+
+  return presentSuggestion(state, now, candidates, order)
+end
+
 function Priority.evaluateAt(state, now)
+  if state.spec == "mm" then
+    return evaluateMarksmanAt(state, now)
+  end
   local candidates = {}
   -- Mark/Sting need a live hostile; skip on corpses, friendlies, or no target.
   local canDebuff = state.hasHostileTarget ~= false and state.targetGUID ~= nil
@@ -512,50 +835,7 @@ function Priority.evaluateAt(state, now)
     end
   end
 
-  if #candidates == 0 then
-    return nil
-  end
-
-  -- Prefer in-range; press-now non-expiring beats early Sting (don't clip ticks);
-  -- otherwise soonest readyAt so amber Sting still appears before a far CD; then order.
-  table.sort(candidates, function(a, b)
-    if a.inRange ~= b.inRange then
-      return a.inRange and not b.inRange
-    end
-    local aPress = a.readyAt <= now + 0.05 and not a.expiring
-    local bPress = b.readyAt <= now + 0.05 and not b.expiring
-    if aPress ~= bPress then
-      return aPress
-    end
-    if a.readyAt ~= b.readyAt then
-      return a.readyAt < b.readyAt
-    end
-    if a.expiring ~= b.expiring then
-      return not a.expiring and b.expiring
-    end
-    return (order[a.key] or 99) < (order[b.key] or 99)
-  end)
-
-  local best = candidates[1]
-  local ready = best.inRange and best.readyAt <= now + 0.05 and gcdReady(state, now)
-  if best.readyAt > now + 0.05 or not best.inRange then
-    ready = false
-  end
-  -- Still ticking: show as upcoming, not press-now (avoids clipping the last tick).
-  if best.expiring then
-    ready = false
-  end
-
-  return {
-    key = best.key,
-    ready = ready,
-    readyAt = best.readyAt,
-    wait = not ready,
-    outOfRange = not best.inRange,
-    rangeBand = state.range and state.range.band or nil,
-    expiring = best.expiring and true or false,
-    expiresIn = best.expiresIn,
-  }
+  return presentSuggestion(state, now, candidates, order)
 end
 
 --- Apply a cast to a state copy (for look-ahead).
@@ -569,9 +849,10 @@ function Priority.applyCast(state, key, castTime, now)
     state.lastShared = castTime
   end
 
-  if key == SPELLS.AIMED then
-    state.castingKey = SPELLS.AIMED
-    state.castingUntil = castTime + t.aimed_cast
+  local len = castLength(state, key)
+  if len then
+    state.castingKey = key
+    state.castingUntil = castTime + len
     state.gcdUntil = castTime + t.gcd
   else
     state.castingKey = nil
@@ -634,8 +915,8 @@ function Priority.queue(state, now, depth)
   local results = {}
   local sim = copyTable(state)
   local t = now
-  -- Already casting Aimed: the queue is the plan after it lands, same as the main icon.
-  if sim.castingKey == SPELLS.AIMED and (sim.castingUntil or 0) > t then
+  -- Already casting Aimed or Sniper: the queue is the plan after it lands.
+  if isCastTime(sim.castingKey) and (sim.castingUntil or 0) > t then
     t = sim.castingUntil
     sim.castingKey = nil
     sim.castingUntil = t
@@ -653,9 +934,10 @@ function Priority.queue(state, now, depth)
       castAt = math.max(castAt, t + sug.expiresIn)
     end
     Priority.applyCast(sim, sug.key, castAt, castAt)
+    local len = castLength(sim, sug.key)
     local tm = timings(sim)
-    if sug.key == SPELLS.AIMED then
-      t = castAt + tm.aimed_cast
+    if len then
+      t = castAt + len
     else
       t = castAt + tm.gcd
     end
@@ -664,11 +946,25 @@ function Priority.queue(state, now, depth)
   return results
 end
 
---- Cooldown-row readiness for Bestial Wrath / Rapid Fire.
+--- Cooldown-row readiness. Marksmanship also keeps Aimed Shot and Multi-Shot
+-- here so their shared cooldown stays visible while the main icon is a higher press.
 function Priority.cooldownRow(state, now)
   now = now or 0
-  local row = {}
+  local keys = {}
+  if state.spec == "mm" and state.hasAimed ~= false then
+    keys[#keys + 1] = SPELLS.AIMED
+    if state.hasMulti ~= false then
+      keys[#keys + 1] = SPELLS.MULTI
+    end
+  end
   for _, key in ipairs(Data.COOLDOWN_ROW) do
+    if not (key == SPELLS.BESTIAL_WRATH and state.hasBestialWrath == false) then
+      keys[#keys + 1] = key
+    end
+  end
+  local row = {}
+  for i = 1, #keys do
+    local key = keys[i]
     local when = readyAt(state, key, now)
     row[#row + 1] = {
       key = key,

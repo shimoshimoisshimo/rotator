@@ -81,9 +81,11 @@ function Range.Refresh()
   if shoot == true then
     cache.band = "ranged"
     -- Anything that shares Auto Shot's window is in range.
+    -- Sniper Shot's minimum is the same 8 yd; its max is 45, so this window includes it.
     cache.inRange[SPELLS.STING] = true
     cache.inRange[SPELLS.ARCANE] = true
     cache.inRange[SPELLS.AIMED] = true
+    cache.inRange[SPELLS.SNIPER] = true
   elseif shoot == false then
     local near = ask(CheckInteractDistance, "target", INTERACT_FOLLOW)
     cache.near28 = near
@@ -101,6 +103,12 @@ function Range.Refresh()
     cache.inRange[SPELLS.STING] = false
     cache.inRange[SPELLS.ARCANE] = false
     cache.inRange[SPELLS.AIMED] = false
+    -- Sniper Shot still reaches 45 yd, past Auto Shot. Dead zone does not.
+    if cache.band == "far" then
+      cache.inRange[SPELLS.SNIPER] = spellInRange(idFor(SPELLS.SNIPER))
+    else
+      cache.inRange[SPELLS.SNIPER] = false
+    end
     -- Mark/Hawk with nil check: assume usable when too close, not when too far.
     if cache.band == "far" then
       if cache.inRange[SPELLS.MARK] == nil then cache.inRange[SPELLS.MARK] = false end
@@ -111,7 +119,7 @@ function Range.Refresh()
     end
   else
     -- Auto Shot unknown: fall back to per-spell checks only.
-    for _, key in ipairs({ SPELLS.STING, SPELLS.ARCANE, SPELLS.AIMED }) do
+    for _, key in ipairs({ SPELLS.STING, SPELLS.ARCANE, SPELLS.AIMED, SPELLS.SNIPER }) do
       cache.inRange[key] = spellInRange(idFor(key))
     end
   end
@@ -163,6 +171,7 @@ function Range.Snapshot()
       [SPELLS.HAWK] = resolved(SPELLS.HAWK),
       [SPELLS.ARCANE] = resolved(SPELLS.ARCANE),
       [SPELLS.AIMED] = resolved(SPELLS.AIMED),
+      [SPELLS.SNIPER] = resolved(SPELLS.SNIPER),
       [SPELLS.AUTO_SHOT] = resolved(SPELLS.AUTO_SHOT),
     },
   }
@@ -174,7 +183,7 @@ function Range.Debug()
   lines[#lines + 1] = "band=" .. tostring(cache.band)
   lines[#lines + 1] = "autoShot=" .. tostring(cache.shoot) .. " near28=" .. tostring(cache.near28)
   for _, key in ipairs({
-    SPELLS.MARK, SPELLS.STING, SPELLS.HAWK, SPELLS.ARCANE, SPELLS.AIMED, SPELLS.AUTO_SHOT,
+    SPELLS.MARK, SPELLS.STING, SPELLS.HAWK, SPELLS.ARCANE, SPELLS.AIMED, SPELLS.SNIPER, SPELLS.AUTO_SHOT,
   }) do
     lines[#lines + 1] = key .. "=" .. tostring(cache.inRange[key])
       .. (Data.HAS_DEADZONE[key] and " (deadzone)" or "")

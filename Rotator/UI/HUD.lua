@@ -7,7 +7,11 @@ local State = ns.State
 local Keybinds = ns.Keybinds
 
 local root, mainBtn, queueBtns, cdBtns, rangeText, prepullText
+local trackBox, trackRuler, trackCells
 local unlocked = false
+local cdShown = -1
+local CD_SIZE = 32
+local CD_GAP = 8
 
 local RANGE_LABEL = {
   dead = "DEADZONE",
@@ -263,6 +267,747 @@ local function setQueueIcon(btn, key, outOfRange, expiring, expiresIn, state, no
   setWashes(btn, outOfRange, oom, expiring, rem)
 end
 
+-- One cell wide. A secret creature-type id can be handed to the bar, which
+-- slides that type's icon into the window. Lua never compares the secret.
+local TRACK_SIZE = 40
+local TRACK_SLOTS = 16
+
+-- Drawn as a child of the spell button so it paints on top of that icon.
+-- A separate UIParent line sat under the bar chrome and read as nothing.
+local BAR_PREFIXES = {
+  "ActionButton",
+  "MultiBarBottomLeftButton",
+  "MultiBarBottomRightButton",
+  "MultiBarRightButton",
+  "MultiBarLeftButton",
+  "MultiBar5Button",
+  "MultiBar6Button",
+  "MultiBar7Button",
+  "BonusActionButton",
+  "OverrideActionBarButton",
+  "DominosActionButton",
+  "EABButton",
+  "BT4Button",
+  "ElvUI_Bar1Button",
+  "ElvUI_Bar2Button",
+  "ElvUI_Bar3Button",
+  "ElvUI_Bar4Button",
+  "ElvUI_Bar5Button",
+  "ElvUI_Bar6Button",
+  "ElvUI_Bar7Button",
+  "ElvUI_Bar8Button",
+  "ElvUI_Bar9Button",
+  "ElvUI_Bar10Button",
+}
+local BAR_SLOT_START = {
+  MultiBarRightButton = 25,
+  MultiBarLeftButton = 37,
+  MultiBarBottomRightButton = 49,
+  MultiBarBottomLeftButton = 61,
+  MultiBar5Button = 145,
+  MultiBar6Button = 157,
+  MultiBar7Button = 169,
+}
+local VIEWER_NAMES = {
+  "EssentialCooldownViewer",
+  "UtilityCooldownViewer",
+  "BuffIconCooldownViewer",
+}
+local trackBorders = {}
+local trackBorderUsed = {}
+local cachedButtons = {}
+local buttonsCachedAt = 0
+local spellNameCache = {}
+local highlightDebug = "bar idle"
+
+local function isSecret(v)
+  if issecretvalue then
+    local ok, secret = pcall(issecretvalue, v)
+    if ok and secret then return true end
+  end
+  return false
+end
+
+local function plainNumber(v)
+  if type(v) ~= "number" or isSecret(v) then return nil end
+  return v
+end
+
+local function makeTrackBorder(parent)
+  local border = CreateFrame("Frame", nil, parent)
+  border:EnableMouse(false)
+  if border.SetMouseClickEnabled then border:SetMouseClickEnabled(false) end
+  if border.SetMouseMotionEnabled then border:SetMouseMotionEnabled(false) end
+  local glow = border:CreateTexture(nil, "OVERLAY")
+  glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+  glow:SetBlendMode("ADD")
+  glow:SetVertexColor(0.25, 1, 0.35, 1)
+  glow:SetPoint("CENTER")
+  border.glow = glow
+  local function edge()
+    local tex = border:CreateTexture(nil, "OVERLAY")
+    tex:SetColorTexture(0.2, 1, 0.4, 1)
+    return tex
+  end
+  local thickness = 4
+  border.top = edge()
+  border.top:SetPoint("TOPLEFT")
+  border.top:SetPoint("TOPRIGHT")
+  border.top:SetHeight(thickness)
+  border.bottom = edge()
+  border.bottom:SetPoint("BOTTOMLEFT")
+  border.bottom:SetPoint("BOTTOMRIGHT")
+  border.bottom:SetHeight(thickness)
+  border.left = edge()
+  border.left:SetPoint("TOPLEFT", 0, -thickness)
+  border.left:SetPoint("BOTTOMLEFT", 0, thickness)
+  border.left:SetWidth(thickness)
+  border.right = edge()
+  border.right:SetPoint("TOPRIGHT", 0, -thickness)
+  border.right:SetPoint("BOTTOMRIGHT", 0, thickness)
+  border.right:SetWidth(thickness)
+  border:Hide()
+  return border
+end
+
+local function buttonVisible(button)
+  if not button or type(button.IsVisible) ~= "function" then return false end
+  local ok, vis = pcall(button.IsVisible, button)
+  return ok and vis and true or false
+end
+
+local function buttonAction(button)
+  local ok, action = pcall(function()
+    local a = button.action
+    if type(a) == "number" and not isSecret(a) then return a end
+    if type(button.GetAction) == "function" then
+      a = button:GetAction()
+      if type(a) == "number" and not isSecret(a) then return a end
+    end
+    if type(ActionButton_CalculateAction) == "function" then
+      a = ActionButton_CalculateAction(button)
+      if type(a) == "number" and not isSecret(a) then return a end
+    end
+    if type(button.CalculateAction) == "function" then
+      a = button:CalculateAction()
+      if type(a) == "number" and not isSecret(a) then return a end
+    end
+    if type(button.GetAttribute) == "function" then
+      a = button:GetAttribute("action")
+      if type(a) == "number" and not isSecret(a) then return a end
+    end
+    if type(button.GetName) ~= "function" then return nil end
+    local name = button:GetName()
+    if type(name) ~= "string" then return nil end
+    local prefix, index = name:match("^(.-)(%d+)$")
+    index = tonumber(index)
+    local startSlot = prefix and BAR_SLOT_START[prefix]
+    if startSlot and index then return startSlot + index - 1 end
+    if (prefix == "ActionButton" or prefix == "BonusActionButton") and index then
+      local page = 1
+      if type(GetActionBarPage) == "function" then
+        local p = GetActionBarPage()
+        if type(p) == "number" and not isSecret(p) and p >= 1 then page = p end
+      end
+      return (page - 1) * 12 + index
+    end
+    return nil
+  end)
+  if ok then return plainNumber(action) end
+  return nil
+end
+
+local function spellNames(key)
+  local cached = spellNameCache[key]
+  if cached then return cached end
+  local names = {}
+  local seen = {}
+  local function add(name)
+    if isSecret(name) or type(name) ~= "string" or name == "" then return end
+    local lower = name:lower()
+    if seen[lower] then return end
+    seen[lower] = true
+    names[#names + 1] = lower
+  end
+  local id = Data.SPELL_IDS[key]
+  if id and C_Spell and C_Spell.GetSpellName then
+    local ok, name = pcall(C_Spell.GetSpellName, id)
+    if ok then add(name) end
+  end
+  if id and GetSpellInfo then
+    local ok, name = pcall(GetSpellInfo, id)
+    if ok then add(name) end
+  end
+  add(Data.SPELL_NAMES[key])
+  spellNameCache[key] = names
+  return names
+end
+
+local function textHasSpell(text, spellKey)
+  if isSecret(text) or type(text) ~= "string" or text == "" then return false end
+  local lower = text:lower()
+  local names = spellNames(spellKey)
+  for i = 1, #names do
+    if lower:find(names[i], 1, true) then return true end
+  end
+  return false
+end
+
+local function keyFromSpellValue(value)
+  if isSecret(value) then return nil end
+  if type(value) == "number" then return Data.KeyFromSpellID(value) end
+  if type(value) == "string" and ns.Tracking and ns.Tracking.KeyForSpellName then
+    return ns.Tracking.KeyForSpellName(value)
+  end
+  return nil
+end
+
+local function macroBody(macroId)
+  if type(GetMacroBody) == "function" then
+    local ok, body = pcall(GetMacroBody, macroId)
+    if ok and type(body) == "string" and not isSecret(body) then return body end
+  end
+  if type(GetMacroInfo) == "function" then
+    local ok, _, _, body = pcall(GetMacroInfo, macroId)
+    if ok and type(body) == "string" and not isSecret(body) then return body end
+  end
+  return nil
+end
+
+local function slotHasKey(slot, spellKey)
+  if type(GetActionInfo) ~= "function" or not plainNumber(slot) then return false end
+  local ok, actionType, id, _, spellID = pcall(GetActionInfo, slot)
+  if not ok or isSecret(actionType) then return false end
+  if actionType == "spell" then
+    if keyFromSpellValue(id) == spellKey or keyFromSpellValue(spellID) == spellKey then
+      return true
+    end
+    return false
+  end
+  if actionType ~= "macro" or not plainNumber(id) then return false end
+  if type(GetMacroSpell) == "function" then
+    local okMacro, a, b, c = pcall(GetMacroSpell, id)
+    if okMacro and not isSecret(a) then
+      if keyFromSpellValue(a) == spellKey or keyFromSpellValue(b) == spellKey or keyFromSpellValue(c) == spellKey then
+        return true
+      end
+    end
+  end
+  return textHasSpell(macroBody(id), spellKey)
+end
+
+local function spellTexture(spellKey)
+  local id = Data.SPELL_IDS[spellKey]
+  if not id then return nil end
+  if C_Spell and C_Spell.GetSpellTexture then
+    local ok, tex = pcall(C_Spell.GetSpellTexture, id)
+    if ok and tex and not isSecret(tex) then return tex end
+  end
+  if GetSpellTexture then
+    local ok, tex = pcall(GetSpellTexture, id)
+    if ok and tex and not isSecret(tex) then return tex end
+  end
+  return nil
+end
+
+local function buttonIcon(button)
+  local ok, icon = pcall(function()
+    return button.icon or button.Icon or button.IconTexture
+  end)
+  if ok and icon then return icon end
+  if type(button.GetName) ~= "function" then return nil end
+  local named, name = pcall(button.GetName, button)
+  if not named or type(name) ~= "string" then return nil end
+  return _G[name .. "Icon"] or _G[name .. "IconTexture"]
+end
+
+local function iconMatches(button, spellKey)
+  local want = spellTexture(spellKey)
+  local icon = want and buttonIcon(button)
+  if not icon or type(icon.GetTexture) ~= "function" then return false end
+  local ok, tex = pcall(icon.GetTexture, icon)
+  if not ok or not tex or isSecret(tex) then return false end
+  return tex == want
+end
+
+local function attributeMatches(button, spellKey)
+  if type(button.GetAttribute) ~= "function" then return false end
+  local ok, spell = pcall(button.GetAttribute, button, "spell")
+  if ok and keyFromSpellValue(spell) == spellKey then return true end
+  local okText, text = pcall(button.GetAttribute, button, "macrotext")
+  if okText and textHasSpell(text, spellKey) then return true end
+  return false
+end
+
+local function viewerSpellKey(item)
+  local okId, cid = pcall(function() return item and item.cooldownID end)
+  cid = okId and plainNumber(cid) or nil
+  local infoFn = C_CooldownViewer and C_CooldownViewer.GetCooldownViewerCooldownInfo
+  if not cid or type(infoFn) ~= "function" then return nil end
+  local ok, info = pcall(infoFn, cid)
+  if not ok or type(info) ~= "table" or isSecret(info) then return nil end
+  return keyFromSpellValue(info.spellID) or keyFromSpellValue(info.overrideSpellID)
+end
+
+local function buttonSized(button)
+  local ok, w, h = pcall(function()
+    return button:GetWidth(), button:GetHeight()
+  end)
+  if not ok then return false end
+  w, h = plainNumber(w), plainNumber(h)
+  if not w or not h then return true end
+  return w >= 12 and h >= 12 and w <= 220 and h <= 220
+end
+
+local function buttonMatches(button, spellKey)
+  if not buttonVisible(button) or not buttonSized(button) then return false end
+  if viewerSpellKey(button) == spellKey then return true end
+  local action = buttonAction(button)
+  if action and slotHasKey(action, spellKey) then return true end
+  if iconMatches(button, spellKey) then return true end
+  if attributeMatches(button, spellKey) then return true end
+  return false
+end
+
+local function rememberButton(list, seen, button)
+  if not button or seen[button] then return end
+  seen[button] = true
+  list[#list + 1] = button
+end
+
+local function eachViewerItem(viewer, fn)
+  local pool = viewer.itemFramePool
+  if pool and pool.EnumerateActive then
+    local ok, iter, state, ctrl = pcall(pool.EnumerateActive, pool)
+    if ok and type(iter) == "function" then
+      for item in iter, state, ctrl do
+        fn(item)
+      end
+      return
+    end
+  end
+  if type(viewer.GetChildren) == "function" then
+    local ok, children = pcall(function() return { viewer:GetChildren() } end)
+    if ok and type(children) == "table" then
+      for i = 1, #children do
+        fn(children[i])
+      end
+    end
+  end
+end
+
+local function actionButtons()
+  local now = GetTime and GetTime() or 0
+  if #cachedButtons > 0 and (now - buttonsCachedAt) < 1 then
+    return cachedButtons
+  end
+  local list = {}
+  local seen = {}
+  for i = 1, #BAR_PREFIXES do
+    local prefix = BAR_PREFIXES[i]
+    for n = 1, 180 do
+      local button = _G[prefix .. n]
+      if not button then break end
+      rememberButton(list, seen, button)
+    end
+  end
+  for i = 1, #VIEWER_NAMES do
+    local viewer = _G[VIEWER_NAMES[i]]
+    if viewer then
+      eachViewerItem(viewer, function(item)
+        rememberButton(list, seen, item)
+      end)
+    end
+  end
+  if EnumerateFrames then
+    local frame = EnumerateFrames()
+    local n = 0
+    while frame and n < 8000 do
+      n = n + 1
+      local current = frame
+      local ok, take = pcall(function()
+        local action = current.action
+        if type(action) == "number" or type(current.GetAction) == "function" then
+          return true
+        end
+        return current.cooldownID ~= nil
+      end)
+      if ok and take then
+        rememberButton(list, seen, current)
+      end
+      frame = EnumerateFrames(frame)
+    end
+  end
+  cachedButtons = list
+  buttonsCachedAt = now
+  return cachedButtons
+end
+
+local peakCurves = {}
+
+-- Peaks at the given creature-type ids. Evaluate() accepts a secret id, so the
+-- status bar can reveal that spell's border without Lua comparing the secret.
+local function curveForIds(ids)
+  local cacheKey = table.concat(ids, ",")
+  local cached = peakCurves[cacheKey]
+  if cached ~= nil then return cached or nil end
+  if not (C_CurveUtil and C_CurveUtil.CreateCurve) then
+    peakCurves[cacheKey] = false
+    return nil
+  end
+  local ok, curve = pcall(function()
+    local curve = C_CurveUtil.CreateCurve()
+    if curve.SetType and Enum and Enum.LuaCurveType and Enum.LuaCurveType.Linear then
+      curve:SetType(Enum.LuaCurveType.Linear)
+    end
+    curve:AddPoint(0, 0)
+    local last = 0
+    for i = 1, #ids do
+      local id = ids[i]
+      local left = id - 0.4
+      if left > last then
+        curve:AddPoint(left, 0)
+        last = left
+      end
+      if id > last then
+        curve:AddPoint(id, 1)
+        last = id
+      end
+      local right = id + 0.4
+      if right > last then
+        curve:AddPoint(right, 0)
+        last = right
+      end
+    end
+    if last < 8 then curve:AddPoint(8, 0) end
+    return curve
+  end)
+  if not ok then curve = nil end
+  peakCurves[cacheKey] = curve or false
+  return curve
+end
+
+local function glowLib()
+  if type(LibStub) ~= "function" then return nil end
+  local ok, lib = pcall(LibStub, "LibCustomGlow-1.0", true)
+  if ok then return lib end
+  return nil
+end
+
+local function stopButtonGlow(button)
+  local lib = glowLib()
+  if lib and lib.PixelGlow_Stop then
+    pcall(lib.PixelGlow_Stop, lib, button, "RotatorTrack")
+  end
+end
+
+local function startButtonGlow(button)
+  local lib = glowLib()
+  if not (lib and lib.PixelGlow_Start) then return end
+  pcall(lib.PixelGlow_Start, lib, button, { 0.2, 1, 0.35, 1 }, 8, 0.25, nil, 3, 0, 0, true, "RotatorTrack")
+end
+
+-- The border is anchored to a status-bar fill. SetValue(1) shows it, SetValue(0)
+-- collapses it, and SetValue of a secret curve result does the same without a compare.
+local function placeTrackBorder(button, amount)
+  if amount == nil then amount = 1 end
+  local border = trackBorders[button]
+  if not border then
+    local function build(parent, floating)
+      local driver = CreateFrame("StatusBar", nil, parent)
+      driver:SetMinMaxValues(0, 1)
+      driver:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+      driver:SetStatusBarColor(0, 0, 0, 0)
+      driver:SetAlpha(0)
+      driver:EnableMouse(false)
+      if driver.SetMouseClickEnabled then driver:SetMouseClickEnabled(false) end
+      local frame = makeTrackBorder(parent)
+      frame._driver = driver
+      frame._floating = floating
+      return frame
+    end
+    local ok, created = pcall(build, button, false)
+    if not ok or not created then
+      ok, created = pcall(build, UIParent, true)
+    end
+    if not ok or not created then return false end
+    border = created
+    trackBorders[button] = border
+  end
+  local placed = pcall(function()
+    local driver = border._driver
+    local w = plainNumber(button.GetWidth and button:GetWidth()) or 36
+    local level = plainNumber(button.GetFrameLevel and button:GetFrameLevel()) or 1
+    if border._floating then
+      driver:SetParent(UIParent)
+      border:SetParent(UIParent)
+      driver:SetFrameStrata("TOOLTIP")
+      border:SetFrameStrata("TOOLTIP")
+      driver:ClearAllPoints()
+      driver:SetPoint("CENTER", button, "CENTER", 0, 0)
+      driver:SetSize(w, w)
+    else
+      if driver:GetParent() ~= button then driver:SetParent(button) end
+      if border:GetParent() ~= button then border:SetParent(button) end
+      driver:ClearAllPoints()
+      driver:SetAllPoints(button)
+      driver:SetFrameLevel(math.min(level + 15, 9000))
+      border:SetFrameLevel(math.min(level + 20, 9000))
+    end
+    driver:SetValue(amount)
+    local fill = driver:GetStatusBarTexture()
+    border:ClearAllPoints()
+    if fill then
+      border:SetAllPoints(fill)
+    else
+      border:SetAllPoints(driver)
+    end
+    border.glow:SetSize(w * 1.9, w * 1.9)
+    driver:Show()
+    border:Show()
+  end)
+  if not placed then return false end
+  if type(amount) == "number" and not isSecret(amount) and amount > 0.5 then
+    startButtonGlow(button)
+  end
+  trackBorderUsed[button] = true
+  return true
+end
+
+local function buttonLabel(button)
+  if type(button.GetName) == "function" then
+    local ok, name = pcall(button.GetName, button)
+    if ok and not isSecret(name) and type(name) == "string" and name ~= "" then return name end
+  end
+  return "button"
+end
+
+local function updateTrackBorders(spellKey)
+  for button in pairs(trackBorderUsed) do
+    trackBorderUsed[button] = nil
+  end
+  local labels = {}
+  if spellKey then
+    local buttons = actionButtons()
+    for i = 1, #buttons do
+      local button = buttons[i]
+      if buttonMatches(button, spellKey) then
+        if placeTrackBorder(button) then
+          labels[#labels + 1] = buttonLabel(button)
+        end
+      end
+    end
+  end
+  for button, border in pairs(trackBorders) do
+    if not trackBorderUsed[button] then
+      border:Hide()
+      if border._driver then border._driver:Hide() end
+      stopButtonGlow(button)
+    end
+  end
+  if not spellKey then
+    highlightDebug = "bar idle"
+  elseif #labels == 0 then
+    highlightDebug = "bar " .. spellKey .. " unmatched"
+  else
+    highlightDebug = "bar " .. spellKey .. " on " .. table.concat(labels, ", ")
+  end
+end
+
+function HUD.HighlightDebug()
+  return highlightDebug
+end
+
+local function buildTrackReminder(anchor)
+  trackBox = CreateFrame("Frame", nil, root)
+  trackBox:SetSize(TRACK_SIZE, TRACK_SIZE)
+  trackBox:SetPoint("RIGHT", anchor, "LEFT", -12, 0)
+  trackBox:SetClipsChildren(true)
+  trackBox:Hide()
+
+  trackRuler = CreateFrame("StatusBar", nil, trackBox)
+  trackRuler:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+  trackRuler:SetMinMaxValues(0, TRACK_SLOTS)
+  trackRuler:SetReverseFill(true)
+  trackRuler:SetAlpha(0)
+  trackRuler:SetSize(TRACK_SLOTS * TRACK_SIZE, TRACK_SIZE)
+  trackRuler:SetPoint("TOPRIGHT", trackBox, "TOPRIGHT")
+  local fill = trackRuler:GetStatusBarTexture()
+  if not fill then
+    trackBox:Hide()
+    trackBox = nil
+    return
+  end
+
+  trackCells = {}
+  for typeId = 1, 7 do
+    local key = Data.CREATURE_TYPE_SPELL[typeId]
+    local cell = CreateFrame("Frame", nil, trackBox)
+    cell:SetSize(TRACK_SIZE, TRACK_SIZE)
+    cell:SetPoint("TOPLEFT", fill, "TOPLEFT", (typeId - 1) * TRACK_SIZE, 0)
+    cell.tex = cell:CreateTexture(nil, "ARTWORK")
+    cell.tex:SetAllPoints()
+    cell.tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    cell.tex:SetTexture(iconTexture(key))
+    cell.hotkey = cell:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+    cell.hotkey:SetPoint("TOPRIGHT", cell, "TOPRIGHT", -2, -2)
+    cell.hotkey:SetJustifyH("RIGHT")
+    cell.hotkey:SetTextColor(1, 0.92, 0.7)
+    if cell.hotkey.SetShadowOffset then
+      cell.hotkey:SetShadowOffset(1, -1)
+    end
+    cell.key = key
+    cell:SetAlpha(0)
+    trackCells[typeId] = cell
+  end
+end
+
+local function cellShown(key)
+  if type(key) ~= "string" or not trackCells then return false end
+  local typeId = Data.TYPE_ID_BY_KEY[key]
+  local cell = typeId and trackCells[typeId]
+  if not cell or type(cell.GetAlpha) ~= "function" then return false end
+  local ok, alpha = pcall(cell.GetAlpha, cell)
+  return ok and type(alpha) == "number" and not isSecret(alpha) and alpha > 0
+end
+
+-- Spell key of the tracking icon actually in the window, if one is drawn.
+-- A secret creature type never gets compared; the visible cell is found by
+-- which icon sits inside the clip window, and only when those positions are plain.
+local function shownTrackingKey(snap)
+  if not snap or not snap.show or not trackCells then return nil end
+  if cellShown(snap.key) then return snap.key end
+  if type(snap.typeId) == "number" and not isSecret(snap.typeId) then
+    local cell = trackCells[snap.typeId]
+    if cellShown(cell and cell.key) then return cell.key end
+    return nil
+  end
+  if not trackBox or type(trackBox.GetLeft) ~= "function" then return nil end
+  local okBox, boxLeft, boxRight = pcall(function()
+    return trackBox:GetLeft(), trackBox:GetRight()
+  end)
+  if not okBox then return nil end
+  boxLeft, boxRight = plainNumber(boxLeft), plainNumber(boxRight)
+  if not boxLeft or not boxRight then return nil end
+  if (boxRight - boxLeft) < TRACK_SIZE * 0.5 then return nil end
+  local mid = (boxLeft + boxRight) / 2
+  local bestKey, bestDist
+  for typeId = 1, 7 do
+    local cell = trackCells[typeId]
+    if cellShown(cell.key) and type(cell.GetLeft) == "function" then
+      local okCell, left, right = pcall(function()
+        return cell:GetLeft(), cell:GetRight()
+      end)
+      left, right = okCell and plainNumber(left), okCell and plainNumber(right)
+      if left and right then
+        local cellMid = (left + right) / 2
+        if cellMid >= boxLeft and cellMid <= boxRight then
+          local dist = math.abs(cellMid - mid)
+          if not bestDist or dist < bestDist then
+            bestKey, bestDist = cell.key, dist
+          end
+        end
+      end
+    end
+  end
+  return bestKey
+end
+
+-- Creature type is often secret, so the spell cannot be compared in Lua.
+-- Each matching bar button gets a curve peaked on its type id; the status bar
+-- shows the border only for the id currently in the tracking window.
+local function applySecretMarks(snap)
+  for button in pairs(trackBorderUsed) do
+    trackBorderUsed[button] = nil
+  end
+  local labels = {}
+  local tried = 0
+  if snap and snap.show and isSecret(snap.typeId) then
+    local buttons = actionButtons()
+    for i = 1, #buttons do
+      local button = buttons[i]
+      if buttonVisible(button) and buttonSized(button) then
+        local ids = {}
+        for typeId = 1, 7 do
+          local key = Data.CREATURE_TYPE_SPELL[typeId]
+          if cellShown(key) and buttonMatches(button, key) then
+            ids[#ids + 1] = typeId
+          end
+        end
+        if #ids > 0 then
+          tried = tried + 1
+          local curve = curveForIds(ids)
+          if curve then
+            local ok, amount = pcall(curve.Evaluate, curve, snap.typeId)
+            if ok and amount ~= nil and placeTrackBorder(button, amount) then
+              labels[#labels + 1] = buttonLabel(button)
+            end
+          end
+        end
+      end
+    end
+  end
+  for button, border in pairs(trackBorders) do
+    if not trackBorderUsed[button] then
+      border:Hide()
+      if border._driver then border._driver:Hide() end
+      stopButtonGlow(button)
+    end
+  end
+  if not snap or not snap.show then
+    highlightDebug = "bar idle"
+  elseif not isSecret(snap.typeId) then
+    highlightDebug = "bar unmatched"
+  elseif #labels > 0 then
+    highlightDebug = "bar secret on " .. table.concat(labels, ", ")
+  elseif tried > 0 then
+    highlightDebug = "bar secret curve failed"
+  else
+    highlightDebug = "bar secret unmatched"
+  end
+end
+
+local function updateTracking(spec)
+  if not trackBox or not ns.Tracking or not ns.Tracking.Poll then
+    updateTrackBorders(nil)
+    return
+  end
+  local snap = ns.Tracking.Poll(spec)
+  if not snap.show then
+    trackBox:Hide()
+    updateTrackBorders(nil)
+    return
+  end
+  local active = snap.tracked
+  for typeId = 1, 7 do
+    local cell = trackCells[typeId]
+    local known = ns.Tracking.SpellIsKnown(cell.key)
+    local visible = known and not (active and active[typeId])
+    cell:SetAlpha(visible and 1 or 0)
+    local text = visible and Keybinds and Keybinds.Get and Keybinds.Get(cell.key)
+    if text and text ~= "" then
+      cell.hotkey:SetText(text)
+      cell.hotkey:Show()
+    else
+      cell.hotkey:Hide()
+    end
+  end
+  if snap.restricted then
+    trackRuler._plain = nil
+    trackRuler:SetValue(snap.typeId)
+  elseif trackRuler._plain ~= snap.typeId then
+    trackRuler:SetValue(snap.typeId)
+    trackRuler._plain = snap.typeId
+  end
+  trackBox:Show()
+  local key = shownTrackingKey(snap)
+  if key then
+    updateTrackBorders(key)
+  else
+    applySecretMarks(snap)
+  end
+end
+
 local function spellOutOfRange(s, key)
   if not key or not s or not s.range or not s.range.inRange then return false end
   local v = s.range.inRange[key]
@@ -291,6 +1036,19 @@ local function updateRangeLabel(s, sug)
     rangeText:Show()
   else
     rangeText:Hide()
+  end
+end
+
+local function layoutCooldownRow(n)
+  if not root or not cdBtns then return end
+  local step = CD_SIZE + CD_GAP
+  local start = n > 0 and -((n - 1) * step) / 2 or 0
+  for i = 1, #cdBtns do
+    local btn = cdBtns[i]
+    btn:ClearAllPoints()
+    if i <= n then
+      btn:SetPoint("BOTTOM", root, "TOP", start + (i - 1) * step, 4)
+    end
   end
 end
 
@@ -324,6 +1082,13 @@ local function setCooldownIcon(btn, info, now)
     btn.tex:SetDesaturated(true)
     setSwipe(btn, info.key, info.readyAt, now)
     clearWashes(btn)
+    if btn.rem and info.readyAt and ns.TestMode and ns.TestMode.FormatRemaining then
+      local text = ns.TestMode.FormatRemaining(info.readyAt - now)
+      if text and text ~= "" then
+        btn.rem:SetText(text)
+        btn.rem:Show()
+      end
+    end
   end
 end
 
@@ -387,6 +1152,7 @@ function HUD.Refresh()
   if not root then return end
   if not shouldShow() then
     root:Hide()
+    updateTrackBorders(nil)
     return
   end
   root:Show()
@@ -435,9 +1201,16 @@ function HUD.Refresh()
     updateRangeLabel(s, sug)
   end
 
-  for i = 1, 2 do
+  local shown = cds and #cds or 0
+  if shown ~= cdShown then
+    layoutCooldownRow(shown)
+    cdShown = shown
+  end
+  for i = 1, #cdBtns do
     setCooldownIcon(cdBtns[i], cds and cds[i], now)
   end
+
+  updateTracking(s.spec)
 end
 
 function HUD.SetLocked(lock)
@@ -494,19 +1267,18 @@ function HUD.Init()
     hud.point, hud.relativePoint, hud.x, hud.y = point, rel, x, y
   end)
 
-  -- Cooldown row
+  -- Cooldown row: BW + Rapid Fire, plus Aimed Shot and Multi-Shot while Marksmanship.
   cdBtns = {}
-  for i = 1, 2 do
-    cdBtns[i] = makeIcon(root, 32)
-    if i == 1 then
-      cdBtns[i]:SetPoint("BOTTOM", root, "TOP", -20, 4)
-    else
-      cdBtns[i]:SetPoint("LEFT", cdBtns[1], "RIGHT", 8, 0)
-    end
+  cdShown = -1
+  for i = 1, 4 do
+    cdBtns[i] = makeIcon(root, CD_SIZE)
   end
 
   mainBtn = makeIcon(root, 64)
   mainBtn:SetPoint("LEFT", root, "LEFT", 0, 0)
+
+  -- Sits left of the rotation so a mismatch doesn't look like the next press.
+  buildTrackReminder(mainBtn)
 
   queueBtns = {}
   for i = 1, 2 do

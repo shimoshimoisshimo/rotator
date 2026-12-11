@@ -37,8 +37,10 @@ if not setfenv then
 end
 
 loadAddonFile("Rotator/Core/Data.lua")
+loadAddonFile("Rotator/Core/Tracking.lua")
 loadAddonFile("Rotator/Core/Priority.lua")
 loadAddonFile("Rotator/Core/Hawks.lua")
+loadAddonFile("Rotator/Core/TestMode.lua")
 -- CDM.lua / Range.lua are game-only; Priority takes range via state.range offline.
 
 return ns

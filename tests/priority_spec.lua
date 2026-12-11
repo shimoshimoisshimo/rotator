@@ -636,6 +636,221 @@ do
   assert_eq(q[1] and q[1].key, sug and sug.key, "queue follows the post-aimed icon")
 end
 
+-- 23) Talent points pick Marksmanship only when it is strictly ahead
+do
+  assert_eq(Priority.specFromPoints(5, 41, 5), "mm", "5/41/5 is marksmanship")
+  assert_eq(Priority.specFromPoints(0, 31, 20), "mm", "most points in marksmanship")
+  assert_eq(Priority.specFromPoints(31, 20, 0), "bm", "most points in beast mastery")
+  assert_eq(Priority.specFromPoints(0, 0, 31), "bm", "survival keeps the bm rotation")
+  assert_eq(Priority.specFromPoints(21, 21, 0), "bm", "tie stays on bm")
+  assert_eq(Priority.specFromPoints(0, 0, 0), "bm", "no points stays on bm")
+  assert_eq(Priority.specFromPoints(nil, 31, 0), nil, "unreadable trees stay unset")
+end
+
+local function marksman()
+  local state = fresh()
+  state.spec = "mm"
+  state.hasSniper = true
+  return state
+end
+
+-- 24) Marksmanship plan is Sting, Arcane, Aimed — no hawk
+do
+  local state = marksman()
+  Priority.applyCast(state, S.MARK, -1, -1)
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.castingKey = nil
+  local q = Priority.queue(state, 0, 2)
+  assert_eq(q[1] and q[1].key, S.STING, "mm plan starts with sting")
+  assert_eq(q[2] and q[2].key, S.ARCANE, "mm arcane comes before aimed")
+  assert_eq(q[3] and q[3].key, S.AIMED, "mm aimed comes after arcane")
+  assert_eq(q[1].key ~= S.HAWK and q[2].key ~= S.HAWK, true, "mm plan has no hawk")
+end
+
+-- 25) Aimed waits when Arcane will be ready during the cast
+do
+  local state = marksman()
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.applyCast(state, S.STING, 0, 0)
+  state.debuffs.boss.sting = 999
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.castingKey = nil
+  state.lastCast[S.ARCANE] = 0 -- ready at 6
+  state.hasSniper = false
+  local sug = Priority.evaluate(state, 0)
+  assert_eq(sug.key, S.AIMED, "mm aimed while arcane cd outlasts the cast")
+  sug = Priority.evaluate(state, 4.5) -- arcane at 6, aimed would finish at 6.5
+  assert_eq(sug.key, S.ARCANE, "mm waits for arcane instead of clipping it with aimed")
+  assert_eq(sug.ready, false, "arcane still on cooldown")
+end
+
+-- 26) Sniper fills the gap while Arcane and Aimed are still on cooldown
+do
+  local state = marksman()
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.applyCast(state, S.STING, 0, 0)
+  state.debuffs.boss.sting = 999
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.castingKey = nil
+  state.lastCast[S.ARCANE] = 0 -- ready at 6
+  state.lastCast[S.AIMED] = 1.5 -- ready at 7.5; cast ended at 3.5
+  local sug = Priority.evaluate(state, 3.5)
+  assert_eq(sug.key, S.SNIPER, "mm sniper fills the gap after aimed")
+  local q = Priority.queue(state, 3.5, 2)
+  assert_eq(q[1] and q[1].key, S.SNIPER, "mm plan starts with sniper in the gap")
+  assert_eq(q[2] and q[2].key, S.ARCANE, "mm arcane follows the sniper cast")
+  sug = Priority.evaluate(state, 6)
+  assert_eq(sug.key, S.ARCANE, "mm arcane beats sniper when arcane is ready")
+  state.lastCast[S.AIMED] = nil
+  sug = Priority.evaluate(state, 0)
+  assert_eq(sug.key, S.AIMED, "mm aimed beats sniper when aimed is ready")
+  state.hasSniper = false
+  state.lastCast[S.AIMED] = 0
+  sug = Priority.evaluate(state, 1)
+  assert_eq(sug.key, S.ARCANE, "mm without sniper waits on arcane")
+end
+
+-- 27) A 4s Sniper is not started over a Serpent Sting that would fall off
+do
+  local state = marksman()
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.applyCast(state, S.STING, 0, 0)
+  state.debuffs.boss.sting = 13 -- 3s left at t=10
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.castingKey = nil
+  state.lastCast[S.ARCANE] = 10
+  state.lastCast[S.AIMED] = 10
+  local sug = Priority.evaluate(state, 10)
+  assert_eq(sug.key, S.STING, "mm sting comes before a sniper that would drop it")
+  assert_eq(sug.key ~= S.SNIPER, true, "mm sniper skipped across sting")
+end
+
+-- 28) Marksmanship cooldown row keeps Aimed Shot's 6s cooldown visible
+do
+  local state = marksman()
+  state.lastCast[S.AIMED] = 0
+  local row = Priority.cooldownRow(state, 2)
+  assert_eq(row[1] and row[1].key, S.AIMED, "mm cooldown row leads with aimed")
+  assert_eq(row[1].ready, false, "aimed still on cooldown")
+  assert_eq(row[1].readyAt, 6, "aimed ready six seconds after the cast starts")
+  local bm = fresh()
+  local saw = false
+  local bmRow = Priority.cooldownRow(bm, 0)
+  for i = 1, #bmRow do
+    if bmRow[i].key == S.AIMED then saw = true end
+  end
+  assert_eq(saw, false, "bm cooldown row has no aimed")
+end
+
+-- 29) Essential alerts override the cast timer until a later press
+do
+  local state = marksman()
+  state.lastCast[S.AIMED] = 0
+  state.cdAlert = { aimed = { readyAt = 4.5, at = 0 } }
+  local row = Priority.cooldownRow(state, 2)
+  assert_eq(row[1].readyAt, 4.5, "essential alert sets the aimed cooldown")
+  assert_eq(row[1].ready, false, "alerted aimed is still cooling")
+  state.cdAlert = { aimed = { readyAt = 4.5, at = 4.5 } }
+  row = Priority.cooldownRow(state, 5)
+  assert_eq(row[1].ready, true, "essential ready alert beats the cast timer")
+  state.lastCast[S.AIMED] = 5
+  state.cdAlert = { aimed = { readyAt = 4.5, at = 0 } }
+  row = Priority.cooldownRow(state, 5)
+  assert_eq(row[1].readyAt, 11, "a later aimed cast starts a new cooldown")
+end
+
+-- 30) Aimed Shot and Multi-Shot share a cooldown. Either press locks both HUD icons.
+do
+  local state = marksman()
+  state.lastCast[S.MULTI] = 0
+  local row = Priority.cooldownRow(state, 2)
+  assert_eq(row[1] and row[1].key, S.AIMED, "aimed stays on the row")
+  assert_eq(row[2] and row[2].key, S.MULTI, "multi sits beside aimed")
+  assert_eq(row[1].ready, false, "multi press puts aimed on cooldown")
+  assert_eq(row[2].ready, false, "multi press puts multi on cooldown")
+  assert_eq(row[1].readyAt, 10, "both wait out multi's cooldown")
+  assert_eq(row[2].readyAt, 10, "multi icon uses the same ready time")
+
+  state.lastCast[S.MULTI] = nil
+  state.lastCast[S.AIMED] = 0
+  row = Priority.cooldownRow(state, 2)
+  assert_eq(row[1].readyAt, 6, "aimed press locks both for aimed's cooldown")
+  assert_eq(row[2].readyAt, 6, "multi icon follows the aimed press")
+  state.cdAlert = { aimed = { readyAt = 4.5, at = 0 } }
+  row = Priority.cooldownRow(state, 2)
+  assert_eq(row[1].readyAt, 4.5, "aimed alert times both icons")
+  assert_eq(row[2].readyAt, 4.5, "multi icon follows the aimed alert")
+
+  state.cdAlert = nil
+  state.lastCast[S.MULTI] = 4
+  row = Priority.cooldownRow(state, 4)
+  assert_eq(row[1].readyAt, 14, "a later multi press extends both")
+  assert_eq(row[2].ready, false, "multi is still cooling after its own press")
+
+  state.cdAlert = { aimed = { readyAt = 4.5, at = 0 } }
+  row = Priority.cooldownRow(state, 4)
+  assert_eq(row[1].readyAt, 14, "an older aimed alert does not clear the multi press")
+
+  state.lastCast[S.AIMED] = 0
+  state.lastCast[S.MULTI] = 2
+  state.cdAlert = { multi = { readyAt = 4, at = 2 } }
+  row = Priority.cooldownRow(state, 2)
+  assert_eq(row[1].readyAt, 6, "a short multi alert cannot end aimed's lockout")
+  assert_eq(row[2].readyAt, 6, "multi icon keeps aimed's remaining lockout")
+
+  state.hasMulti = false
+  row = Priority.cooldownRow(state, 2)
+  assert_eq(row[1].key, S.AIMED, "unknown multi hides its icon")
+  assert_eq(row[2] and row[2].key ~= S.MULTI, true, "cooldown row drops multi when it is unknown")
+  assert_eq(row[1].readyAt, 6, "aimed still waits on the shared cooldown")
+
+  state = marksman()
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.applyCast(state, S.STING, 0, 0)
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.castingKey = nil
+  state.lastCast[S.MULTI] = 0
+  local sug = Priority.evaluate(state, 2)
+  assert_eq(sug and sug.key == S.AIMED and sug.ready == true, false, "multi cooldown keeps aimed from being the press")
+end
+
+assert_eq(Data.KeyFromSpellID(2643), S.MULTI, "multi rank 1")
+assert_eq(Data.KeyFromSpellID(25294), S.MULTI, "multi rank 5")
+assert_eq(Data.NameMatches("Multi-Shot", S.MULTI), true, "multi name")
+assert_eq(Data.CooldownSeconds(25294, {}), 10, "multi default cooldown")
+assert_eq(Data.CooldownSeconds(25294, { multi_cd = 8 }), 8, "multi learned cooldown")
+
+assert_eq(Data.CooldownFromTooltip("Instant\n6 sec cooldown\nAn instant shot."), 6, "arcane tooltip cooldown")
+assert_eq(Data.CooldownFromTooltip("4.5 sec cooldown"), 4.5, "talent-reduced arcane cooldown")
+assert_eq(Data.CooldownFromTooltip("1.5 sec global cooldown\n6 sec cooldown"), 6, "global cooldown line is ignored")
+assert_eq(Data.CooldownFromTooltip("5 min cooldown"), 300, "rapid fire minute cooldown")
+assert_eq(Data.CooldownFromTooltip("2 min cooldown"), 120, "bestial wrath minute cooldown")
+assert_eq(Data.CooldownFromTooltip("Summons a hawk for 18 sec."), nil, "duration text is not a cooldown")
+assert_eq(Data.CooldownSeconds(14287, { arcane_cd = 4.5 }), 4.5, "arcane uses the learned tooltip cooldown")
+assert_eq(Data.CooldownSeconds(14287, {}), 6, "arcane falls back to the default")
+assert_eq(Data.CooldownSeconds(3045, {}), 300, "rapid fire default is five minutes")
+
+local TestMode = ns.TestMode
+local entry = TestMode.Note(nil, "OnCooldown", 100, 4.5)
+local left, mode = TestMode.Remaining(entry, 100)
+assert_eq(left, 4.5, "alert starts the tooltip countdown")
+assert_eq(mode, "cooling", "on cooldown is cooling")
+assert_eq(TestMode.FormatRemaining(left), "4.5", "short cooldown shows tenths")
+left, mode = TestMode.Remaining(entry, 104.5)
+assert_eq(mode, "ready", "countdown finishes at the learned duration")
+entry = TestMode.Note(entry, "Available", 102, 4.5)
+_, mode = TestMode.Remaining(entry, 102)
+assert_eq(mode, "ready", "available alert clears the countdown")
+_, mode = TestMode.Remaining(nil, 0)
+assert_eq(mode, "unknown", "no alert yet is unknown")
+assert_eq(TestMode.FormatRemaining(125), "2:05", "long cooldown shows minutes")
+assert_eq(TestMode.FormatRemaining(nil), "?", "missing remaining is a question mark")
+
 if failed > 0 then
   print(failed .. " failures")
   os.exit(1)

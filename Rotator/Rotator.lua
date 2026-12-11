@@ -113,7 +113,7 @@ function Probe.Disable()
 end
 
 local function printHelp()
-  print("|cff00ff00Rotator|r BM Turret priority HUD")
+  print("|cff00ff00Rotator|r hunter priority HUD")
   print("  /rotator lock | unlock")
   print("  /rotator scale <50-200>")
   print("  /rotator reset")
@@ -122,6 +122,10 @@ local function printHelp()
   print("  /rotator cdm      — debug Cooldown Manager Mark/Sting tracking")
   print("  /rotator range    — debug Auto Shot / deadzone / per-spell range")
   print("  /rotator binds    — debug action-bar keybinds for tracked spells")
+  print("  /rotator spec     — debug talent points and Marksmanship vs BM")
+  print("  /rotator track    — debug tracking vs the target's creature type")
+  print("  /rotator macro    — pick up RotTrack; shift|ctrl|alt <type> sets a modifier")
+  print("  /rotator test     — Essential Cooldowns countdown bar")
   print("  /rotator help")
 end
 
@@ -187,6 +191,60 @@ local function onSlash(msg)
     else
       print("|cff00ff00Rotator:|r Range module not ready")
     end
+  elseif cmd == "spec" then
+    if ns.State and ns.State.DebugSpec then
+      print("|cff00ff00Rotator spec:|r")
+      for _, line in ipairs(ns.State.DebugSpec()) do
+        print("  " .. line)
+      end
+      if ns.HUD then ns.HUD.Refresh() end
+    else
+      print("|cff00ff00Rotator:|r State not ready")
+    end
+  elseif cmd == "track" or cmd == "tracking" then
+    if ns.Tracking and ns.Tracking.Debug then
+      local specState = ns.State and ns.State.Get and ns.State.Get()
+      print("|cff00ff00Rotator tracking:|r")
+      for _, line in ipairs(ns.Tracking.Debug(specState)) do
+        print("  " .. line)
+      end
+      if ns.HUD and ns.HUD.Refresh then ns.HUD.Refresh() end
+      if ns.HUD and ns.HUD.HighlightDebug then
+        print("  " .. ns.HUD.HighlightDebug())
+      end
+    else
+      print("|cff00ff00Rotator:|r Tracking module not ready")
+    end
+  elseif cmd == "macro" then
+    if not ns.Tracking or not ns.Tracking.PickupMacro then
+      print("|cff00ff00Rotator:|r Tracking module not ready")
+    else
+      local mod, word = (rest or ""):match("^(%S+)%s+(%S+)$")
+      if mod and word then
+        print("|cff00ff00Rotator:|r " .. ns.Tracking.SetMod(mod:lower(), word:lower()))
+      else
+        ns.Tracking.PickupMacro()
+      end
+    end
+  elseif cmd == "test" or cmd == "testmode" then
+    if not ns.TestMode or not ns.TestMode.Toggle then
+      print("|cff00ff00Rotator:|r test bar not ready")
+    else
+      local arg = (rest or ""):lower()
+      local on
+      if arg == "on" then
+        on = ns.TestMode.SetEnabled(true)
+      elseif arg == "off" then
+        on = ns.TestMode.SetEnabled(false)
+      else
+        on = ns.TestMode.Toggle()
+      end
+      if on then
+        print("|cff00ff00Rotator:|r test bar on. Drag it next to Essential Cooldowns.")
+      else
+        print("|cff00ff00Rotator:|r test bar off")
+      end
+    end
   elseif cmd == "binds" or cmd == "keybinds" then
     if ns.Keybinds and ns.Keybinds.Debug then
       print("|cff00ff00Rotator keybinds:|r")
@@ -221,7 +279,8 @@ loader:SetScript("OnEvent", function(_, event, name)
     ns.State.Init()
     if ns.Keybinds and ns.Keybinds.Init then ns.Keybinds.Init() end
     ns.HUD.Init()
-    print("|cff00ff00Rotator:|r BM Turret HUD ready. /rotator help")
+    if ns.TestMode and ns.TestMode.Init then ns.TestMode.Init() end
+    print("|cff00ff00Rotator:|r hunter priority HUD ready. /rotator help")
   end
 end)
 

@@ -120,6 +120,8 @@ local function spellIdsForKey(key)
     [Data.SPELLS.TRUESHOT] = Data.TRUESHOT_IDS,
     [Data.SPELLS.MARK] = Data.MARK_IDS,
     [Data.SPELLS.STING] = Data.STING_IDS,
+    [Data.SPELLS.MULTI] = Data.MULTI_IDS,
+    [Data.SPELLS.SNIPER] = Data.SNIPER_IDS,
   }
   local set = sets[key]
   if set then
