@@ -36,6 +36,7 @@ local state = {
   spec = "bm", -- "mm" when Marksmanship has the most talent points
   talentPoints = {}, -- bm / mm / sv, filled when the client can be read
   hasRapidFire = true,
+  hasElunesLight = true, -- night elf racial; cleared if the spell is not known
   rapidFireUntil = 0, -- attack-speed buff; 0 means down. Cast stamp, else tracked bar.
   rapidFireHold = false, -- already opened a window; don't start another until the bar drops
   hasAspectHawk = true,
@@ -452,6 +453,8 @@ local function refreshKnownSpells()
   if multi ~= nil then state.hasMulti = multi end
   local trueshot = playerKnowsAny(Data.TRUESHOT_IDS)
   if trueshot ~= nil then state.hasTrueshot = trueshot end
+  local elune = spellKnown(Data.SPELL_IDS.elunes_light)
+  if elune ~= nil then state.hasElunesLight = elune end
 end
 
 local function refreshRapidFire(now)
@@ -555,6 +558,8 @@ local function learnCooldown(key, spellID)
     RotatorDB.learned.bestial_wrath_cd = duration
   elseif key == SPELLS.RAPID_FIRE then
     RotatorDB.learned.rapid_fire_cd = duration
+  elseif key == SPELLS.ELUNES_LIGHT then
+    RotatorDB.learned.elunes_light_cd = duration
   end
   mergeTimings()
 end
@@ -579,6 +584,7 @@ local function tooltipSpellRows()
     { field = "sniper_cd", ids = sortedIds(Data.SNIPER_IDS) },
     { field = "bestial_wrath_cd", ids = { Data.SPELL_IDS.bestial_wrath } },
     { field = "rapid_fire_cd", ids = { Data.SPELL_IDS.rapid_fire } },
+    { field = "elunes_light_cd", ids = { Data.SPELL_IDS.elunes_light } },
   }
 end
 
@@ -903,7 +909,7 @@ local function onCastSucceeded(spellID)
     if ns.Probe then ns.Probe.noteHawk("cast", Hawks.snapshot(tracker, now)) end
   end
 
-  if key == SPELLS.BESTIAL_WRATH or key == SPELLS.RAPID_FIRE
+  if key == SPELLS.BESTIAL_WRATH or key == SPELLS.RAPID_FIRE or key == SPELLS.ELUNES_LIGHT
       or key == SPELLS.AIMED or key == SPELLS.MULTI or key == SPELLS.SNIPER
       or key == SPELLS.HAWK or key == SPELLS.ARCANE then
     learnCooldown(key, spellID)

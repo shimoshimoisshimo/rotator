@@ -133,6 +133,9 @@ local function fromCast(state, key, now)
   if key == SPELLS.RAPID_FIRE then
     return last + t.rapid_fire_cd
   end
+  if key == SPELLS.ELUNES_LIGHT then
+    return last + (t.elunes_light_cd or 180)
+  end
   return last
 end
 
@@ -1041,19 +1044,13 @@ function Priority.queue(state, now, depth)
   return results
 end
 
---- Cooldown-row readiness. Marksmanship also keeps Aimed Shot and Multi-Shot
--- here so their shared cooldown stays visible while the main icon is a higher press.
+--- Cooldown-row readiness. Only Rapid Fire and Elune's Light. Elune's Light
+-- is hidden once the client says the racial is not known.
 function Priority.cooldownRow(state, now)
   now = now or 0
   local keys = {}
-  if state.spec == "mm" and state.hasAimed ~= false then
-    keys[#keys + 1] = SPELLS.AIMED
-    if state.hasMulti ~= false then
-      keys[#keys + 1] = SPELLS.MULTI
-    end
-  end
   for _, key in ipairs(Data.COOLDOWN_ROW) do
-    if not (key == SPELLS.BESTIAL_WRATH and state.hasBestialWrath == false) then
+    if not (key == SPELLS.ELUNES_LIGHT and state.hasElunesLight == false) then
       keys[#keys + 1] = key
     end
   end

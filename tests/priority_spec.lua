@@ -749,84 +749,78 @@ do
   assert_eq(sug.key ~= S.SNIPER, true, "mm sniper skipped across sting")
 end
 
--- 28) Marksmanship cooldown row keeps Aimed Shot's 6s cooldown visible
+-- 28) The cooldown row is only Rapid Fire and Elune's Light
 do
-  local state = marksman()
-  state.lastCast[S.AIMED] = 0
-  local row = Priority.cooldownRow(state, 2)
-  assert_eq(row[1] and row[1].key, S.AIMED, "mm cooldown row leads with aimed")
-  assert_eq(row[1].ready, false, "aimed still on cooldown")
-  assert_eq(row[1].readyAt, 6, "aimed ready six seconds after the cast starts")
-  local bm = fresh()
-  local saw = false
-  local bmRow = Priority.cooldownRow(bm, 0)
-  for i = 1, #bmRow do
-    if bmRow[i].key == S.AIMED then saw = true end
+  local function keysOf(row)
+    local out = {}
+    for i = 1, #row do out[row[i].key] = true end
+    return out
   end
-  assert_eq(saw, false, "bm cooldown row has no aimed")
+  for _, state in ipairs({ fresh(), marksman() }) do
+    local row = Priority.cooldownRow(state, 0)
+    local keys = keysOf(row)
+    assert_eq(row[1] and row[1].key, S.RAPID_FIRE, "cooldown row leads with rapid fire")
+    assert_eq(row[2] and row[2].key, S.ELUNES_LIGHT, "elune's light sits beside rapid fire")
+    assert_eq(row[3], nil, "cooldown row has nothing else")
+    assert_eq(keys[S.AIMED], nil, "aimed is not on the cooldown row")
+    assert_eq(keys[S.MULTI], nil, "multi is not on the cooldown row")
+    assert_eq(keys[S.BESTIAL_WRATH], nil, "bestial wrath is not on the cooldown row")
+  end
+  local hidden = fresh()
+  hidden.hasElunesLight = false
+  local row = Priority.cooldownRow(hidden, 0)
+  assert_eq(row[1] and row[1].key, S.RAPID_FIRE, "unknown elune leaves rapid fire")
+  assert_eq(row[2], nil, "unknown elune is hidden")
 end
 
 -- 29) Essential alerts override the cast timer until a later press
 do
-  local state = marksman()
-  state.lastCast[S.AIMED] = 0
-  state.cdAlert = { aimed = { readyAt = 4.5, at = 0 } }
+  local state = fresh()
+  state.lastCast[S.RAPID_FIRE] = 0
+  state.cdAlert = { rapid_fire = { readyAt = 4.5, at = 0 } }
   local row = Priority.cooldownRow(state, 2)
-  assert_eq(row[1].readyAt, 4.5, "essential alert sets the aimed cooldown")
-  assert_eq(row[1].ready, false, "alerted aimed is still cooling")
-  state.cdAlert = { aimed = { readyAt = 4.5, at = 4.5 } }
+  assert_eq(row[1].readyAt, 4.5, "essential alert sets the rapid fire cooldown")
+  assert_eq(row[1].ready, false, "alerted rapid fire is still cooling")
+  state.cdAlert = { rapid_fire = { readyAt = 4.5, at = 4.5 } }
   row = Priority.cooldownRow(state, 5)
   assert_eq(row[1].ready, true, "essential ready alert beats the cast timer")
-  state.lastCast[S.AIMED] = 5
-  state.cdAlert = { aimed = { readyAt = 4.5, at = 0 } }
+  state.lastCast[S.RAPID_FIRE] = 5
+  state.cdAlert = { rapid_fire = { readyAt = 4.5, at = 0 } }
   row = Priority.cooldownRow(state, 5)
-  assert_eq(row[1].readyAt, 11, "a later aimed cast starts a new cooldown")
+  assert_eq(row[1].readyAt, 305, "a later rapid fire cast starts a new cooldown")
 end
 
--- 30) Aimed Shot and Multi-Shot share a cooldown. Either press locks both HUD icons.
+-- 30) Aimed Shot and Multi-Shot share a cooldown. Either press locks both.
 do
   local state = marksman()
   state.lastCast[S.MULTI] = 0
-  local row = Priority.cooldownRow(state, 2)
-  assert_eq(row[1] and row[1].key, S.AIMED, "aimed stays on the row")
-  assert_eq(row[2] and row[2].key, S.MULTI, "multi sits beside aimed")
-  assert_eq(row[1].ready, false, "multi press puts aimed on cooldown")
-  assert_eq(row[2].ready, false, "multi press puts multi on cooldown")
-  assert_eq(row[1].readyAt, 10, "both wait out multi's cooldown")
-  assert_eq(row[2].readyAt, 10, "multi icon uses the same ready time")
+  assert_eq(Priority.isReady(state, S.AIMED, 2), false, "multi press puts aimed on cooldown")
+  assert_eq(Priority.isReady(state, S.MULTI, 2), false, "multi press puts multi on cooldown")
+  assert_eq(Priority.isReady(state, S.AIMED, 9.9), false, "both still wait out multi's cooldown")
+  assert_eq(Priority.isReady(state, S.MULTI, 10), true, "both ready when multi's cooldown ends")
 
   state.lastCast[S.MULTI] = nil
   state.lastCast[S.AIMED] = 0
-  row = Priority.cooldownRow(state, 2)
-  assert_eq(row[1].readyAt, 6, "aimed press locks both for aimed's cooldown")
-  assert_eq(row[2].readyAt, 6, "multi icon follows the aimed press")
+  assert_eq(Priority.isReady(state, S.AIMED, 5.9), false, "aimed press locks aimed")
+  assert_eq(Priority.isReady(state, S.MULTI, 5.9), false, "aimed press locks multi")
+  assert_eq(Priority.isReady(state, S.MULTI, 6), true, "multi follows aimed's cooldown")
   state.cdAlert = { aimed = { readyAt = 4.5, at = 0 } }
-  row = Priority.cooldownRow(state, 2)
-  assert_eq(row[1].readyAt, 4.5, "aimed alert times both icons")
-  assert_eq(row[2].readyAt, 4.5, "multi icon follows the aimed alert")
+  assert_eq(Priority.isReady(state, S.AIMED, 4.4), false, "aimed alert holds both")
+  assert_eq(Priority.isReady(state, S.MULTI, 4.5), true, "aimed alert releases both")
 
   state.cdAlert = nil
   state.lastCast[S.MULTI] = 4
-  row = Priority.cooldownRow(state, 4)
-  assert_eq(row[1].readyAt, 14, "a later multi press extends both")
-  assert_eq(row[2].ready, false, "multi is still cooling after its own press")
+  assert_eq(Priority.isReady(state, S.AIMED, 13.9), false, "a later multi press extends both")
+  assert_eq(Priority.isReady(state, S.MULTI, 14), true, "multi is ready after its own press")
 
   state.cdAlert = { aimed = { readyAt = 4.5, at = 0 } }
-  row = Priority.cooldownRow(state, 4)
-  assert_eq(row[1].readyAt, 14, "an older aimed alert does not clear the multi press")
+  assert_eq(Priority.isReady(state, S.AIMED, 13.9), false, "an older aimed alert does not clear the multi press")
 
   state.lastCast[S.AIMED] = 0
   state.lastCast[S.MULTI] = 2
   state.cdAlert = { multi = { readyAt = 4, at = 2 } }
-  row = Priority.cooldownRow(state, 2)
-  assert_eq(row[1].readyAt, 6, "a short multi alert cannot end aimed's lockout")
-  assert_eq(row[2].readyAt, 6, "multi icon keeps aimed's remaining lockout")
-
-  state.hasMulti = false
-  row = Priority.cooldownRow(state, 2)
-  assert_eq(row[1].key, S.AIMED, "unknown multi hides its icon")
-  assert_eq(row[2] and row[2].key ~= S.MULTI, true, "cooldown row drops multi when it is unknown")
-  assert_eq(row[1].readyAt, 6, "aimed still waits on the shared cooldown")
+  assert_eq(Priority.isReady(state, S.AIMED, 5.9), false, "a short multi alert cannot end aimed's lockout")
+  assert_eq(Priority.isReady(state, S.MULTI, 6), true, "aimed's lockout still releases both")
 
   state = marksman()
   Priority.applyCast(state, S.MARK, 0, 0)

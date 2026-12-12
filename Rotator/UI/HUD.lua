@@ -322,6 +322,10 @@ local cachedButtons = {}
 local buttonsCachedAt = 0
 local spellNameCache = {}
 local highlightDebug = "bar idle"
+-- Spell that is the press right now. The queue stays unmarked.
+local pressKey
+local pressBorders = {}
+local pressBorderUsed = {}
 
 local function isSecret(v)
   if issecretvalue then
@@ -764,12 +768,98 @@ local function buttonLabel(button)
   return "button"
 end
 
+-- Thin edge only, same as the tracking highlight. A fill or spell-alert glow
+-- covers the icon, so the press mark does not use those.
+local function makePressBorder(parent)
+  local frame = CreateFrame("Frame", nil, parent)
+  silence(frame)
+  local function edge()
+    local tex = frame:CreateTexture(nil, "OVERLAY")
+    tex:SetColorTexture(0.25, 1, 0.4, 1)
+    return tex
+  end
+  local thickness = 2
+  local top = edge()
+  top:SetPoint("TOPLEFT")
+  top:SetPoint("TOPRIGHT")
+  top:SetHeight(thickness)
+  local bottom = edge()
+  bottom:SetPoint("BOTTOMLEFT")
+  bottom:SetPoint("BOTTOMRIGHT")
+  bottom:SetHeight(thickness)
+  local left = edge()
+  left:SetPoint("TOPLEFT", 0, -thickness)
+  left:SetPoint("BOTTOMLEFT", 0, thickness)
+  left:SetWidth(thickness)
+  local right = edge()
+  right:SetPoint("TOPRIGHT", 0, -thickness)
+  right:SetPoint("BOTTOMRIGHT", 0, thickness)
+  right:SetWidth(thickness)
+  return { frame = frame, floating = parent == UIParent }
+end
+
+local function placePressBorder(button)
+  local mark = pressBorders[button]
+  if not mark then
+    local ok, created = pcall(makePressBorder, button)
+    if not ok or not created then
+      ok, created = pcall(makePressBorder, UIParent)
+    end
+    if not ok or not created then return false end
+    mark = created
+    pressBorders[button] = mark
+  end
+  local placed = pcall(function()
+    local w = plainNumber(button.GetWidth and button:GetWidth()) or 36
+    local h = plainNumber(button.GetHeight and button:GetHeight()) or w
+    local level = plainNumber(button.GetFrameLevel and button:GetFrameLevel()) or 1
+    local frame = mark.frame
+    frame:ClearAllPoints()
+    if mark.floating then
+      frame:SetParent(UIParent)
+      frame:SetFrameStrata("HIGH")
+      frame:SetPoint("CENTER", button, "CENTER", 0, 0)
+      frame:SetSize(w, h)
+    else
+      if frame:GetParent() ~= button then frame:SetParent(button) end
+      frame:SetFrameLevel(math.min(level + 25, 9000))
+      frame:SetAllPoints(button)
+    end
+    frame:Show()
+  end)
+  if not placed then return false end
+  pressBorderUsed[button] = true
+  return true
+end
+
+local function paintPress(spellKey, labels)
+  if not spellKey then return end
+  local buttons = actionButtons()
+  for i = 1, #buttons do
+    local button = buttons[i]
+    if buttonMatches(button, spellKey) and placePressBorder(button) then
+      if labels then labels[#labels + 1] = buttonLabel(button) end
+    end
+  end
+end
+
+local function finishPressBorders()
+  for button, mark in pairs(pressBorders) do
+    if not pressBorderUsed[button] and mark.frame then
+      mark.frame:Hide()
+    end
+  end
+end
+
 local function updateTrackBorders(spellKey)
   for button in pairs(trackBorderUsed) do
     trackBorderUsed[button] = nil
   end
   for button in pairs(trackClipUsed) do
     trackClipUsed[button] = nil
+  end
+  for button in pairs(pressBorderUsed) do
+    pressBorderUsed[button] = nil
   end
   for _, mark in pairs(trackClips) do
     if mark.frame then mark.frame:Hide() end
@@ -779,24 +869,26 @@ local function updateTrackBorders(spellKey)
     local buttons = actionButtons()
     for i = 1, #buttons do
       local button = buttons[i]
-      if buttonMatches(button, spellKey) then
-        if placeTrackBorder(button) then
-          labels[#labels + 1] = buttonLabel(button)
-        end
+      if buttonMatches(button, spellKey) and placeTrackBorder(button) then
+        labels[#labels + 1] = buttonLabel(button)
       end
     end
   end
+  paintPress(pressKey, labels)
+  finishPressBorders()
   for button, mark in pairs(trackBorders) do
     if not trackBorderUsed[button] then
       hideTrackMark(mark, button)
     end
   end
-  if not spellKey then
+  if not spellKey and not pressKey then
     highlightDebug = "bar idle"
-  elseif #labels == 0 then
+  elseif spellKey and #labels == 0 then
     highlightDebug = "bar " .. spellKey .. " unmatched"
-  else
+  elseif spellKey then
     highlightDebug = "bar " .. spellKey .. " on " .. table.concat(labels, ", ")
+  else
+    highlightDebug = "bar press " .. pressKey .. (#labels > 0 and (" on " .. table.concat(labels, ", ")) or " unmatched")
   end
 end
 
@@ -1006,6 +1098,9 @@ local function applySecretMarks(snap)
   for button in pairs(trackClipUsed) do
     trackClipUsed[button] = nil
   end
+  for button in pairs(pressBorderUsed) do
+    pressBorderUsed[button] = nil
+  end
   local labels = {}
   local tried = 0
   if snap and snap.show and isSecret(snap.typeId) then
@@ -1029,6 +1124,8 @@ local function applySecretMarks(snap)
       end
     end
   end
+  paintPress(pressKey)
+  finishPressBorders()
   for button, mark in pairs(trackBorders) do
     if not trackBorderUsed[button] then
       hideTrackMark(mark, button)
@@ -1237,6 +1334,7 @@ function HUD.Refresh()
   if not root then return end
   if not shouldShow() then
     root:Hide()
+    pressKey = nil
     updateTrackBorders(nil)
     return
   end
@@ -1249,6 +1347,14 @@ function HUD.Refresh()
 
   -- Pre-pull overrides main icon when out of combat.
   local pre = prepullHint()
+  -- Green action-bar ring for the press only. Waiting, amber, and the two
+  -- queue icons stay unmarked, and so does the spell shown during a cast.
+  pressKey = nil
+  if pre then
+    if not spellOutOfRange(s, pre) then pressKey = pre end
+  elseif sug and sug.ready and not sug.expiring and not sug.outOfRange and not sug.duringCast then
+    pressKey = sug.key
+  end
   if pre then
     local preOor = spellOutOfRange(s, pre)
     setIcon(mainBtn, pre, not preOor, now, now, preOor)
@@ -1352,7 +1458,7 @@ function HUD.Init()
     hud.point, hud.relativePoint, hud.x, hud.y = point, rel, x, y
   end)
 
-  -- Cooldown row: BW + Rapid Fire, plus Aimed Shot and Multi-Shot while Marksmanship.
+  -- Cooldown row: Rapid Fire and Elune's Light.
   cdBtns = {}
   cdShown = -1
   for i = 1, 4 do

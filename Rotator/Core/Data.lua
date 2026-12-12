@@ -14,6 +14,7 @@ Data.SPELLS = {
   SNIPER = "sniper",
   BESTIAL_WRATH = "bestial_wrath",
   RAPID_FIRE = "rapid_fire",
+  ELUNES_LIGHT = "elunes_light",
   ASPECT_HAWK = "aspect_hawk",
   TRUESHOT = "trueshot",
   AUTO_SHOT = "auto_shot",
@@ -37,6 +38,7 @@ Data.SPELL_IDS = {
   sniper = 1310786, -- rank 3; lower ranks live in SNIPER_IDS
   bestial_wrath = 19574,
   rapid_fire = 3045,
+  elunes_light = 1259799, -- night elf racial
   aspect_hawk = 25296,
   trueshot = 20906,
   auto_shot = 75,
@@ -126,6 +128,7 @@ Data.SPELL_NAMES = {
   sniper = "Sniper Shot",
   bestial_wrath = "Bestial Wrath",
   rapid_fire = "Rapid Fire",
+  elunes_light = "Elune's Light",
   aspect_hawk = "Aspect of the Hawk",
   trueshot = "Trueshot Aura",
   auto_shot = "Auto Shot",
@@ -195,6 +198,7 @@ Data.DEFAULTS = {
   mark_duration = 120.0,
   bestial_wrath_cd = 120.0,
   rapid_fire_cd = 300.0,
+  elunes_light_cd = 180.0,
   rapid_fire_duration = 15.0,
   rapid_fire_haste = 0.40, -- "attack speed by 40%": cast time is divided by 1.40. The GCD is not.
   hawk_margin = 1.0,    -- press Summon Hawk once a hawk has this long or less
@@ -212,8 +216,8 @@ Data.PRIORITY = {
 }
 
 Data.COOLDOWN_ROW = {
-  Data.SPELLS.BESTIAL_WRATH,
   Data.SPELLS.RAPID_FIRE,
+  Data.SPELLS.ELUNES_LIGHT,
 }
 
 -- Tooltip-learned fields. Arcane Shot is its own key: Improved Arcane Shot
@@ -225,6 +229,7 @@ Data.COOLDOWN_FIELDS = {
   sniper = "sniper_cd",
   bestial_wrath = "bestial_wrath_cd",
   rapid_fire = "rapid_fire_cd",
+  elunes_light = "elunes_light_cd",
 }
 
 -- Forever vanilla hunter rule: these shots have an 8 yd minimum (dead zone) as well as a max.

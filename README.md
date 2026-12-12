@@ -23,6 +23,49 @@ Shows what to press next for Beast Mastery Turret ([toxickevinferm guide](https:
 2. Restart the client (new TOC files need a full restart, not `/reload`).
 3. On the character select screen, enable **Rotator** for your hunter.
 
+## Cooldown Manager
+
+In combat the client hides aura and cooldown values. Rotator reads them from Blizzard's Cooldown Manager instead. A spell that is not on the list below falls back to the last cast Rotator saw.
+
+1. Press Esc → **Options** → **Gameplay** → **Gameplay Enhancements**. Turn on **Enable Cooldown Manager**.
+2. On that same page, under Cooldown Manager, open **Advanced Cooldown Settings**.
+3. Add each spell to the list named below. Right-click it and assign it, or drag it. Any rank is fine. Close the window with the X and save the loadout.
+4. **Utility Cooldowns is not read.** On the Spells tab, put cooldown spells on **Essential Cooldowns**. On the Buffs tab, put auras on **Tracked Bars**. **Tracked Buffs** works the same as Tracked Bars.
+5. Press Esc → **Edit Mode** and leave the **Cooldown Manager** box checked. Leave **Tracked Bars** (or **Tracked Buffs**) and **Essential Cooldowns** enabled. Alpha 0 is fine if you do not want to see them. Hiding a frame stops Rotator from reading it.
+
+### Tracked Bars
+
+Tracked Buffs works the same way. Rotator only needs the bar's on/off state.
+
+| Spell | What Rotator uses it for |
+| --- | --- |
+| Hunter's Mark | Whether Mark is on the current target. If the bar stays down after the cast, that target is treated as immune for the rest of the fight. |
+| Serpent Sting | Whether Sting is on the target, including when it falls off early. The same immune check as Mark. |
+| Rapid Fire | Whether the attack-speed buff is up. Aimed Shot and Sniper Shot use the shorter cast only while this is up. |
+| Aspect of the Hawk | Pre-pull skips Aspect when it is already on you. |
+| Trueshot Aura | Beast Mastery skips Trueshot while it is already up. |
+
+Summon Hawk does not come from the Cooldown Manager. Hawks are tracked from your casts and the game's totem slots.
+
+### Essential Cooldowns
+
+These alerts are when an ability went on cooldown and when it became ready. Rapid Fire belongs on this list and on Tracked Bars: this list is its cooldown, Tracked Bars is the buff.
+
+| Spell | What Rotator uses it for |
+| --- | --- |
+| Arcane Shot | When Arcane Shot is ready. |
+| Aimed Shot | When Aimed Shot is ready. |
+| Multi-Shot | Aimed Shot and Multi-Shot share a cooldown. Add Multi-Shot even though it is not suggested. |
+| Sniper Shot | When Sniper Shot is ready. Marksmanship only. Skip it if you do not have the talent. |
+| Rapid Fire | The Rapid Fire icon on the cooldown row. |
+| Elune's Light | The Elune's Light icon on the cooldown row. Night elf racial. Skip it on other races. |
+
+### Check
+
+`/rotator cdm` prints each tracked aura. `cooldownIDs=0` means that spell is not on Tracked Bars or Tracked Buffs. `shown=false` means that viewer is hidden.
+
+`/rotator test` draws the Essential Cooldowns Rotator can see. Arcane Shot, Aimed Shot, Multi-Shot, Sniper Shot, Rapid Fire, and Elune's Light should appear. `/rotator test off` hides that bar.
+
 ## Commands
 
 | Command | Effect |
@@ -35,13 +78,14 @@ Shows what to press next for Beast Mastery Turret ([toxickevinferm guide](https:
 | `/rotator probe off` | Stop recording |
 | `/rotator range` | Print Auto Shot / deadzone / per-spell range |
 | `/rotator binds` | Print action-bar keybinds for tracked spells |
-| `/rotator cdm` | Print Cooldown Manager Mark/Sting tracking |
+| `/rotator cdm` | Print Cooldown Manager tracked auras (Mark, Sting, Rapid Fire, Aspect, Trueshot) |
+| `/rotator test` | Show or hide the Essential Cooldowns check bar. `on` / `off` forces it |
 | `/rotator aspect` | Print Aspect of the Hawk detection |
 
 ## What it shows
 
 - **Main icon and two queue icons** — one plan (ready vs dimmed wait; red wash OOR/deadzone; blue wash OOM; action-bar keybind). Each icon is what comes after you press the one before it. A filler is left out when a higher-priority spell comes due before this one would finish. That spell is shown instead.
-- **Cooldown row** — Bestial Wrath and Rapid Fire. Marksmanship also keeps Aimed Shot and Multi-Shot here so their shared cooldown stays visible. These never take the main icon. Keybinds included.
+- **Cooldown row** — Rapid Fire and Elune's Light. These never take the main icon. Keybinds included.
 - **Pre-pull** — Aspect of the Hawk → Trueshot Aura → Hunter's Mark when out of combat with a live hostile
 - **Range** — Forever Auto Shot window (8–35 yd). Label shows **DEAD ZONE** / **TOO FAR** / **MELEE** when relevant
 
@@ -53,7 +97,7 @@ Amber means the spell is coming and you should not press it yet. Serpent Sting g
 
 A lower spell is left out when a higher one comes due before this press would finish. The finish time includes any global cooldown or spell cooldown still running, then the cast. While Rapid Fire is up, Aimed Shot (~2.0s → ~1.43s) and Sniper Shot (~4.0s → ~2.86s) use that shorter cast. The global cooldown stays 1.5s.
 
-Bestial Wrath and Rapid Fire stay on the cooldown row. They are not part of either list.
+Rapid Fire and Elune's Light stay on the cooldown row. They are not part of either list.
 
 ### Beast Mastery
 
@@ -79,7 +123,7 @@ Aimed Shot also waits if Arcane Shot would be ready before the cast ends. Aimed 
 
 **Range / dead zone:** Forever uses the vanilla hunter rule. Arcane Shot, Aimed Shot, and Serpent Sting need 8–35 yd (Auto Shot window). Hunter's Mark, Summon Hawk, and Aspects have no minimum range — only a max. In the dead zone or melee, Rotator prefers Hawk/Mark over deadzone shots. `/rotator range` prints what the client reports.
 
-**Hunter's Mark / Serpent Sting:** if those spells are on Blizzard's Cooldown Manager **Tracked Bars** (or Tracked Buffs), Rotator reads the bars' active state in combat and prefers that over cast timers. Keep the Tracked Bars viewer enabled in Edit Mode (visible or alpha 0 is fine; fully hidden stops updates). `/rotator cdm` prints what it sees.
+Hunter's Mark, Serpent Sting, Rapid Fire, Aspect of the Hawk, and Trueshot Aura are read from the Cooldown Manager. The setup is in [Cooldown Manager](#cooldown-manager).
 
 ## Calibration
 
