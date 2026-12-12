@@ -1,8 +1,8 @@
 # Rotator
 
-BM Turret live priority HUD for **World of Warcraft: Forever**.
+Live priority HUD for **World of Warcraft: Forever** hunters.
 
-Shows what to press next for the [toxickevinferm BM Turret](https://toxickevinferm.github.io/hunter-guide/guide/?build=bm-turret) (`turret-hawk`) rotation. Display only — it never casts, targets, or clicks for you.
+Shows what to press next for Beast Mastery Turret ([toxickevinferm guide](https://toxickevinferm.github.io/hunter-guide/guide/?build=bm-turret), `turret-hawk`) and for Marksmanship. Display only — it never casts, targets, or clicks for you.
 
 ## Install
 
@@ -40,20 +40,40 @@ Shows what to press next for the [toxickevinferm BM Turret](https://toxickevinfe
 
 ## What it shows
 
-- **Main icon and two queue icons** — one plan (ready vs dimmed wait; red wash OOR/deadzone; blue wash OOM; action-bar keybind). Each icon is what comes after you press the one before it. A filler is left out when the global cooldown, its own cooldown, or the cast would still be running at the next Serpent Sting or Summon Hawk, or when a higher-priority spell comes off cooldown first. That spell is shown instead.
-- **Cooldown row** — Bestial Wrath and Rapid Fire (never block the main queue; with keybinds)
+- **Main icon and two queue icons** — one plan (ready vs dimmed wait; red wash OOR/deadzone; blue wash OOM; action-bar keybind). Each icon is what comes after you press the one before it. A filler is left out when a higher-priority spell comes due before this one would finish. That spell is shown instead.
+- **Cooldown row** — Bestial Wrath and Rapid Fire. Marksmanship also keeps Aimed Shot and Multi-Shot here so their shared cooldown stays visible. These never take the main icon. Keybinds included.
 - **Pre-pull** — Aspect of the Hawk → Trueshot Aura → Hunter's Mark when out of combat with a live hostile
 - **Range** — Forever Auto Shot window (8–35 yd). Label shows **DEAD ZONE** / **TOO FAR** / **MELEE** when relevant
 
 ## Priority (in combat)
 
-1. Trueshot Aura (if known and missing)
-2. Hunter's Mark (if not on the current target)
-3. Serpent Sting (missing, or amber preview within ~2s of falling off — wait for the last tick; press when amber clears). Skipped for the rest of the fight after that target's combat text says Immune.
-4. Shared slot: Arcane Shot while two hawks have more than 6s left. Inside that window Summon Hawk shows early in amber with a countdown (same as Serpent Sting) and becomes the press in the last second. A missing hawk is a press immediately.
-5. Aimed Shot, when it finishes before the next Serpent Sting and the next Summon Hawk. The finish time includes any global cooldown or Aimed cooldown still running, not just the 2s cast. Otherwise that refresh is shown instead.
+**Marksmanship** is used when that tree has strictly the most points. Every other spread, including Survival, uses **Beast Mastery**.
+
+Amber means the spell is coming and you should not press it yet. Serpent Sting goes amber in the last ~2 seconds so the last tick is not clipped; press when the amber clears. The same countdown is used for an early Summon Hawk. Hunter's Mark and Serpent Sting are skipped for the rest of the fight after that target's combat text says Immune.
+
+A lower spell is left out when a higher one comes due before this press would finish. The finish time includes any global cooldown or spell cooldown still running, then the cast. While Rapid Fire is up, Aimed Shot (~2.0s → ~1.43s) and Sniper Shot (~4.0s → ~2.86s) use that shorter cast. The global cooldown stays 1.5s.
+
+Bestial Wrath and Rapid Fire stay on the cooldown row. They are not part of either list.
+
+### Beast Mastery
+
+1. Trueshot Aura, if you know it and it is down.
+2. Hunter's Mark, if it is not on the current target.
+3. Serpent Sting — keep it up, but don't clip it.
+4. Summon Hawk and Arcane Shot share one cooldown. Arcane Shot while both hawks have more than 6 seconds left. Inside that window Summon Hawk shows early in amber and becomes the press in the last second. A missing hawk is the press immediately.
+5. Aimed Shot, when the cast finishes before the next Serpent Sting and the next Summon Hawk. Otherwise that refresh is shown instead.
 
 Hawks are tracked from your Summon Hawk casts and the game's totem-slot events (same approach as HawkTimer). HawkTimer can keep running for hawk bars; Rotator does not draw those bars.
+
+### Marksmanship
+
+1. Hunter's Mark, if it is not on the current target.
+2. Serpent Sting — keep it up, but don't clip it.
+3. Arcane Shot on cooldown.
+4. Aimed Shot.
+5. Sniper Shot when Arcane Shot and Aimed Shot are on cooldown.
+
+Aimed Shot also waits if Arcane Shot would be ready before the cast ends. Sniper Shot does not wait for those two to come off cooldown during its cast; it only waits when one of them is already the press. Aimed Shot and Multi-Shot share a cooldown, so either press locks both. Multi-Shot is not in this list.
 
 **Range / dead zone:** Forever uses the vanilla hunter rule. Arcane Shot, Aimed Shot, and Serpent Sting need 8–35 yd (Auto Shot window). Hunter's Mark, Summon Hawk, and Aspects have no minimum range — only a max. In the dead zone or melee, Rotator prefers Hawk/Mark over deadzone shots. `/rotator range` prints what the client reports.
 

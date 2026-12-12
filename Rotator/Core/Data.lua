@@ -179,7 +179,7 @@ Data.IMPROVED_TRACKING_IDS = {
 -- Default timings until learned out of combat. Only Aimed cast is from the guide.
 Data.DEFAULTS = {
   gcd = 1.5,
-  aimed_cast = 2.0,    -- plus any GCD or Aimed cooldown still running; a later Sting or hawk press wins
+  aimed_cast = 2.0,    -- full cast with no Rapid Fire; 40% attack speed shortens it while that buff is up
   hawk_lifetime = 18.0,
   shared_cd = 6.0,      -- Summon Hawk / Arcane Shot (BM shared slot)
   arcane_cd = 6.0,      -- Arcane Shot on its own when Marksmanship is the spec
@@ -195,6 +195,8 @@ Data.DEFAULTS = {
   mark_duration = 120.0,
   bestial_wrath_cd = 120.0,
   rapid_fire_cd = 300.0,
+  rapid_fire_duration = 15.0,
+  rapid_fire_haste = 0.40, -- "attack speed by 40%": cast time is divided by 1.40. The GCD is not.
   hawk_margin = 1.0,    -- press Summon Hawk once a hawk has this long or less
   hawk_refresh = 6.0,   -- show that hawk early, amber, until the press moment
   hawk_link_window = 5.0,

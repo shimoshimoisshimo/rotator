@@ -36,14 +36,18 @@ local state = {
   spec = "bm", -- "mm" when Marksmanship has the most talent points
   talentPoints = {}, -- bm / mm / sv, filled when the client can be read
   hasRapidFire = true,
+  rapidFireUntil = 0, -- attack-speed buff; 0 means down. Cast stamp, else tracked bar.
+  rapidFireHold = false, -- already opened a window; don't start another until the bar drops
   hasAspectHawk = true,
-  aspectHawkActive = false, -- set from casts / out-of-combat aura scan
-  trueshotActive = false,   -- Trueshot Aura from casts / aura scan
+  aspectHawkActive = false, -- tracked buff, else aura scan / cast
+  trueshotActive = false,   -- tracked bar, else aura scan / cast
   hasTrueshot = true,       -- cleared if no rank is known
   cdm = {}, -- mark/sting booleans from Cooldown Manager Tracked Bars (nil = unknown)
   range = { band = nil, inRange = {} }, -- Forever Auto Shot / per-spell range
   oom = {}, -- per-spell insufficient mana from IsSpellUsable (mana itself is secret)
-  stingImmune = {}, -- target GUID -> true after UNIT_COMBAT IMMUNE on our sting, until combat ends
+  stingImmune = {}, -- target GUID -> true when Sting is immune, until combat ends
+  markImmune = {}, -- target GUID -> true when Mark is immune, until combat ends
+  debuffWatch = nil, -- spell key -> cast waiting to appear on a tracked bar
   stingWatch = nil, -- { guid, at, untilAt } open after a sting cast
   stingPending = nil, -- combat text that beat the cast-success event
 }
@@ -176,7 +180,28 @@ local function scanAspectHawkAura()
   return nil
 end
 
+-- Cooldown Manager's isActive is plain in combat. Trust it when the spell is
+-- tracked. A cast from the last moment can beat a bar that has not flipped yet.
+local function trackedAura(key)
+  if not CDM or not CDM.IsTrackedAuraActive then return nil end
+  local active = CDM.IsTrackedAuraActive(key)
+  if active == true then return true end
+  if active == false then
+    local castAt = state.lastCast[key]
+    local now = GetTime and GetTime() or 0
+    if type(castAt) == "number" and (now - castAt) < 2 then return true end
+    return false
+  end
+  return nil
+end
+
 local function refreshAspectHawk()
+  -- Aspect of the Hawk is a tracked buff.
+  local tracked = trackedAura(SPELLS.ASPECT_HAWK)
+  if tracked ~= nil then
+    state.aspectHawkActive = tracked
+    return
+  end
   local scanned = scanAspectHawkAura()
   if scanned ~= nil then
     state.aspectHawkActive = scanned
@@ -429,9 +454,32 @@ local function refreshKnownSpells()
   if trueshot ~= nil then state.hasTrueshot = trueshot end
 end
 
+local function refreshRapidFire(now)
+  now = now or (GetTime and GetTime() or 0)
+  local tracked = trackedAura(SPELLS.RAPID_FIRE)
+  if tracked == false then
+    state.rapidFireUntil = 0
+    state.rapidFireHold = false
+    return
+  end
+  -- Tracked bar says it is up, and we never saw the cast (reload, or it was
+  -- already running). One 15s window from this sighting; the bar clears it.
+  if tracked == true and not state.rapidFireHold and (state.rapidFireUntil or 0) <= now then
+    local dur = (state.timings and state.timings.rapid_fire_duration) or Data.DEFAULTS.rapid_fire_duration or 15
+    state.rapidFireUntil = now + dur
+    state.rapidFireHold = true
+  end
+end
+
 local function refreshTrueshot()
   refreshKnownSpells()
   refreshSpec()
+  -- Trueshot Aura is a tracked bar.
+  local tracked = trackedAura(SPELLS.TRUESHOT)
+  if tracked ~= nil then
+    state.trueshotActive = tracked
+    return
+  end
   local scanned = scanTrueshotAura()
   if scanned ~= nil then
     state.trueshotActive = scanned
@@ -535,9 +583,9 @@ local function tooltipSpellRows()
 end
 
 local function addTooltipText(parts, text)
-  if type(text) == "string" and text ~= "" and not isSecret(text) then
-    parts[#parts + 1] = text
-  end
+  -- isSecret first: comparing a secret tooltip line to "" throws while tainted.
+  if isSecret(text) or type(text) ~= "string" or text == "" then return end
+  parts[#parts + 1] = text
 end
 
 local function hiddenTooltipText(spellID)
@@ -798,6 +846,10 @@ local function onCastSucceeded(spellID)
   end
 
   local t = mergeTimings()
+  if key == SPELLS.RAPID_FIRE then
+    state.rapidFireUntil = now + (t.rapid_fire_duration or 15)
+    state.rapidFireHold = true
+  end
   local previous = state.lastCast[key]
   local castLen = (key == SPELLS.AIMED and t.aimed_cast) or (key == SPELLS.SNIPER and t.sniper_cast)
   -- Aimed and Sniper stamp the cooldown at START. Success is the end of the cast.
@@ -826,15 +878,21 @@ local function onCastSucceeded(spellID)
   if key == SPELLS.MARK or key == SPELLS.STING then
     updateTarget()
     local guid = state.targetGUID or "current"
-    local alreadyImmune = key == SPELLS.STING and Priority.stingIsImmune(state)
+    local alreadyImmune = (key == SPELLS.STING and Priority.stingIsImmune(state))
+      or (key == SPELLS.MARK and Priority.markIsImmune(state))
     if not alreadyImmune then
       state.debuffs[guid] = state.debuffs[guid] or {}
       local dur = (key == SPELLS.MARK) and t.mark_duration or t.sting_duration
       state.debuffs[guid][key] = now + dur
-    end
-    if key == SPELLS.STING and not alreadyImmune then
-      local answer = Priority.noteStingCast(state, guid, now)
-      if answer and ns.Probe then ns.Probe.note("sting " .. answer) end
+      if key == SPELLS.STING then
+        local answer = Priority.noteStingCast(state, guid, now)
+        if answer and ns.Probe then ns.Probe.note("sting " .. answer) end
+      end
+      local landedImmune = (key == SPELLS.STING and Priority.stingIsImmune(state))
+        or (key == SPELLS.MARK and Priority.markIsImmune(state))
+      if not landedImmune then
+        Priority.noteDebuffCast(state, key, guid, now)
+      end
     end
   end
 
@@ -860,7 +918,7 @@ local function onCastStart(spellID)
   local now = GetTime()
   local key = resolveSpellKey(spellID)
   local t = mergeTimings()
-  local len = (key == SPELLS.AIMED and t.aimed_cast) or (key == SPELLS.SNIPER and t.sniper_cast)
+  local len = Priority.castLength(state, key, now)
   if not len then return end
   state.castingKey = key
   state.castingUntil = now + len
@@ -908,6 +966,8 @@ end
 
 local function clearStingAnswers()
   state.stingImmune = {}
+  state.markImmune = {}
+  state.debuffWatch = nil
   state.stingWatch = nil
   state.stingPending = nil
 end
@@ -952,8 +1012,11 @@ function State.Get()
   syncHawks(now)
   refreshAspectHawk()
   refreshTrueshot()
+  refreshRapidFire(now)
   learnTooltipCooldowns()
   syncCDM()
+  local missed = Priority.resolveDebuffBars(state, now)
+  if missed and ns.Probe then ns.Probe.note(missed .. " immune") end
   syncCdAlerts()
   syncRange()
   syncOom()
@@ -966,7 +1029,10 @@ function State.Evaluate(now)
   pruneDebuffs(now)
   syncHawks(now)
   refreshTrueshot()
+  refreshRapidFire(now)
   syncCDM()
+  local missed = Priority.resolveDebuffBars(state, now)
+  if missed and ns.Probe then ns.Probe.note(missed .. " immune") end
   syncCdAlerts()
   syncRange()
   syncOom()
@@ -1009,6 +1075,7 @@ function State.Init()
       onCombat(false)
       refreshAspectHawk()
       refreshTrueshot()
+      refreshRapidFire(GetTime())
       if ns.Tracking and ns.Tracking.SyncMacro then ns.Tracking.SyncMacro() end
       learnTooltipCooldowns()
       if ns.HUD then ns.HUD.Refresh() end
@@ -1018,6 +1085,8 @@ function State.Init()
       clearStingAnswers()
       state.aspectHawkActive = false
       state.trueshotActive = false
+      state.rapidFireUntil = 0
+      state.rapidFireHold = true
       syncHawks(GetTime())
       if ns.HUD then ns.HUD.Refresh() end
     elseif event == "PLAYER_TARGET_CHANGED" then
@@ -1051,6 +1120,7 @@ function State.Init()
       if not state.inCombat then
         refreshAspectHawk()
         refreshTrueshot()
+        refreshRapidFire(GetTime())
         if ns.HUD then ns.HUD.Refresh() end
       end
     elseif event == "PLAYER_ENTERING_WORLD" then
@@ -1058,6 +1128,7 @@ function State.Init()
       mergeTimings()
       refreshAspectHawk()
       refreshTrueshot()
+      refreshRapidFire(GetTime())
       if ns.Tracking and ns.Tracking.SyncMacro then ns.Tracking.SyncMacro() end
       learnTooltipCooldowns()
       if ns.HUD then ns.HUD.Refresh() end
@@ -1075,6 +1146,8 @@ function State.ResetSession()
   state.gcdUntil = 0
   state.castingKey = nil
   state.castingUntil = 0
+  state.rapidFireUntil = 0
+  state.rapidFireHold = false
   state.debuffs = {}
   clearStingAnswers()
   if tracker then Hawks.clear(tracker) end

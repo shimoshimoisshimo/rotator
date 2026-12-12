@@ -298,6 +298,7 @@ local BAR_PREFIXES = {
   "ElvUI_Bar8Button",
   "ElvUI_Bar9Button",
   "ElvUI_Bar10Button",
+  "GSEButton",
 }
 local BAR_SLOT_START = {
   MultiBarRightButton = 25,
@@ -315,6 +316,8 @@ local VIEWER_NAMES = {
 }
 local trackBorders = {}
 local trackBorderUsed = {}
+local trackClips = {}
+local trackClipUsed = {}
 local cachedButtons = {}
 local buttonsCachedAt = 0
 local spellNameCache = {}
@@ -333,41 +336,40 @@ local function plainNumber(v)
   return v
 end
 
-local function makeTrackBorder(parent)
-  local border = CreateFrame("Frame", nil, parent)
-  border:EnableMouse(false)
-  if border.SetMouseClickEnabled then border:SetMouseClickEnabled(false) end
-  if border.SetMouseMotionEnabled then border:SetMouseMotionEnabled(false) end
-  local glow = border:CreateTexture(nil, "OVERLAY")
-  glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
-  glow:SetBlendMode("ADD")
-  glow:SetVertexColor(0.25, 1, 0.35, 1)
-  glow:SetPoint("CENTER")
-  border.glow = glow
-  local function edge()
-    local tex = border:CreateTexture(nil, "OVERLAY")
-    tex:SetColorTexture(0.2, 1, 0.4, 1)
-    return tex
+-- NAG SpellFlash lights the button with ActionBarButtonSpellActivationAlert,
+-- or this same IconAlert ring when that template is not on the client.
+-- The wash is a status bar, not a frame anchored to one: SetValue(0) leaves
+-- the icon bare and SetValue(1) fills it, including when the value is secret.
+local RING_COORD = { 0.0078125, 0.5078125, 0.27734375, 0.52734375 }
+
+local function silence(bar)
+  bar:EnableMouse(false)
+  if bar.SetMouseClickEnabled then bar:SetMouseClickEnabled(false) end
+  if bar.SetMouseMotionEnabled then bar:SetMouseMotionEnabled(false) end
+end
+
+local function makeTrackMark(parent)
+  local function bar(texture)
+    local frame = CreateFrame("StatusBar", nil, parent)
+    silence(frame)
+    frame:SetMinMaxValues(0, 1)
+    frame:SetValue(0)
+    frame:SetStatusBarTexture(texture)
+    frame:Hide()
+    return frame
   end
-  local thickness = 4
-  border.top = edge()
-  border.top:SetPoint("TOPLEFT")
-  border.top:SetPoint("TOPRIGHT")
-  border.top:SetHeight(thickness)
-  border.bottom = edge()
-  border.bottom:SetPoint("BOTTOMLEFT")
-  border.bottom:SetPoint("BOTTOMRIGHT")
-  border.bottom:SetHeight(thickness)
-  border.left = edge()
-  border.left:SetPoint("TOPLEFT", 0, -thickness)
-  border.left:SetPoint("BOTTOMLEFT", 0, thickness)
-  border.left:SetWidth(thickness)
-  border.right = edge()
-  border.right:SetPoint("TOPRIGHT", 0, -thickness)
-  border.right:SetPoint("BOTTOMRIGHT", 0, thickness)
-  border.right:SetWidth(thickness)
-  border:Hide()
-  return border
+  local wash = bar("Interface\\Buttons\\WHITE8X8")
+  wash:SetStatusBarColor(0.15, 1, 0.35, 0.7)
+  local washTex = wash:GetStatusBarTexture()
+  if washTex then washTex:SetBlendMode("ADD") end
+  local ring = bar("Interface\\SpellActivationOverlay\\IconAlert")
+  ring:SetStatusBarColor(0.2, 1, 0.4, 1)
+  local ringTex = ring:GetStatusBarTexture()
+  if ringTex then
+    ringTex:SetTexCoord(RING_COORD[1], RING_COORD[2], RING_COORD[3], RING_COORD[4])
+    ringTex:SetBlendMode("ADD")
+  end
+  return { wash = wash, ring = ring, floating = parent == UIParent }
 end
 
 local function buttonVisible(button)
@@ -536,6 +538,19 @@ local function attributeMatches(button, spellKey)
   if ok and keyFromSpellValue(spell) == spellKey then return true end
   local okText, text = pcall(button.GetAttribute, button, "macrotext")
   if okText and textHasSpell(text, spellKey) then return true end
+  -- GSE stores a macro by name on the "macro" attribute, not as macrotext.
+  local okMacro, macro = pcall(button.GetAttribute, button, "macro")
+  if okMacro and not isSecret(macro) then
+    if type(macro) == "string" and macro ~= "" then
+      if textHasSpell(macro, spellKey) then return true end
+      if GetMacroIndexByName then
+        local okIndex, index = pcall(GetMacroIndexByName, macro)
+        if okIndex and textHasSpell(macroBody(index), spellKey) then return true end
+      end
+    elseif textHasSpell(macroBody(macro), spellKey) then
+      return true
+    end
+  end
   return false
 end
 
@@ -643,50 +658,6 @@ local function actionButtons()
   return cachedButtons
 end
 
-local peakCurves = {}
-
--- Peaks at the given creature-type ids. Evaluate() accepts a secret id, so the
--- status bar can reveal that spell's border without Lua comparing the secret.
-local function curveForIds(ids)
-  local cacheKey = table.concat(ids, ",")
-  local cached = peakCurves[cacheKey]
-  if cached ~= nil then return cached or nil end
-  if not (C_CurveUtil and C_CurveUtil.CreateCurve) then
-    peakCurves[cacheKey] = false
-    return nil
-  end
-  local ok, curve = pcall(function()
-    local curve = C_CurveUtil.CreateCurve()
-    if curve.SetType and Enum and Enum.LuaCurveType and Enum.LuaCurveType.Linear then
-      curve:SetType(Enum.LuaCurveType.Linear)
-    end
-    curve:AddPoint(0, 0)
-    local last = 0
-    for i = 1, #ids do
-      local id = ids[i]
-      local left = id - 0.4
-      if left > last then
-        curve:AddPoint(left, 0)
-        last = left
-      end
-      if id > last then
-        curve:AddPoint(id, 1)
-        last = id
-      end
-      local right = id + 0.4
-      if right > last then
-        curve:AddPoint(right, 0)
-        last = right
-      end
-    end
-    if last < 8 then curve:AddPoint(8, 0) end
-    return curve
-  end)
-  if not ok then curve = nil end
-  peakCurves[cacheKey] = curve or false
-  return curve
-end
-
 local function glowLib()
   if type(LibStub) ~= "function" then return nil end
   local ok, lib = pcall(LibStub, "LibCustomGlow-1.0", true)
@@ -696,79 +667,90 @@ end
 
 local function stopButtonGlow(button)
   local lib = glowLib()
-  if lib and lib.PixelGlow_Stop then
-    pcall(lib.PixelGlow_Stop, lib, button, "RotatorTrack")
+  if lib and lib.ButtonGlow_Stop then
+    pcall(lib.ButtonGlow_Stop, lib, button)
+  end
+  if ActionButtonSpellAlertManager and ActionButtonSpellAlertManager.HideAlert then
+    pcall(ActionButtonSpellAlertManager.HideAlert, ActionButtonSpellAlertManager, button)
+  elseif ActionButton_HideOverlayGlow then
+    pcall(ActionButton_HideOverlayGlow, button)
   end
 end
 
+-- Same overlay NAG uses for the next press: LibCustomGlow's action-button glow,
+-- else the client's spell-alert. A secret amount cannot take this branch.
 local function startButtonGlow(button)
   local lib = glowLib()
-  if not (lib and lib.PixelGlow_Start) then return end
-  pcall(lib.PixelGlow_Start, lib, button, { 0.2, 1, 0.35, 1 }, 8, 0.25, nil, 3, 0, 0, true, "RotatorTrack")
+  if lib and lib.ButtonGlow_Start then
+    pcall(lib.ButtonGlow_Start, lib, button, { 0.15, 1, 0.35, 1 }, 0.2, 8)
+    return
+  end
+  if ActionButtonSpellAlertManager and ActionButtonSpellAlertManager.ShowAlert then
+    pcall(ActionButtonSpellAlertManager.ShowAlert, ActionButtonSpellAlertManager, button)
+  elseif ActionButton_ShowOverlayGlow then
+    pcall(ActionButton_ShowOverlayGlow, button)
+  end
 end
 
--- The border is anchored to a status-bar fill. SetValue(1) shows it, SetValue(0)
--- collapses it, and SetValue of a secret curve result does the same without a compare.
+local function hideTrackMark(mark, button)
+  if mark then
+    if mark.wash then mark.wash:Hide() end
+    if mark.ring then mark.ring:Hide() end
+  end
+  stopButtonGlow(button)
+end
+
+-- amount is 1, or a secret 0/1 from the creature-type curve. The bars are the
+-- highlight: a full value paints the icon, an empty value paints nothing.
 local function placeTrackBorder(button, amount)
   if amount == nil then amount = 1 end
-  local border = trackBorders[button]
-  if not border then
-    local function build(parent, floating)
-      local driver = CreateFrame("StatusBar", nil, parent)
-      driver:SetMinMaxValues(0, 1)
-      driver:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
-      driver:SetStatusBarColor(0, 0, 0, 0)
-      driver:SetAlpha(0)
-      driver:EnableMouse(false)
-      if driver.SetMouseClickEnabled then driver:SetMouseClickEnabled(false) end
-      local frame = makeTrackBorder(parent)
-      frame._driver = driver
-      frame._floating = floating
-      return frame
-    end
-    local ok, created = pcall(build, button, false)
+  local mark = trackBorders[button]
+  if not mark then
+    local ok, created = pcall(makeTrackMark, button)
     if not ok or not created then
-      ok, created = pcall(build, UIParent, true)
+      ok, created = pcall(makeTrackMark, UIParent)
     end
     if not ok or not created then return false end
-    border = created
-    trackBorders[button] = border
+    mark = created
+    trackBorders[button] = mark
   end
   local placed = pcall(function()
-    local driver = border._driver
-    local w = plainNumber(button.GetWidth and button:GetWidth()) or 36
+    local icon = buttonIcon(button)
+    local anchor = icon or button
+    local w = plainNumber(anchor.GetWidth and anchor:GetWidth())
+      or plainNumber(button.GetWidth and button:GetWidth())
+      or 36
+    local h = plainNumber(anchor.GetHeight and anchor:GetHeight()) or w
     local level = plainNumber(button.GetFrameLevel and button:GetFrameLevel()) or 1
-    if border._floating then
-      driver:SetParent(UIParent)
-      border:SetParent(UIParent)
-      driver:SetFrameStrata("TOOLTIP")
-      border:SetFrameStrata("TOOLTIP")
-      driver:ClearAllPoints()
-      driver:SetPoint("CENTER", button, "CENTER", 0, 0)
-      driver:SetSize(w, w)
-    else
-      if driver:GetParent() ~= button then driver:SetParent(button) end
-      if border:GetParent() ~= button then border:SetParent(button) end
-      driver:ClearAllPoints()
-      driver:SetAllPoints(button)
-      driver:SetFrameLevel(math.min(level + 15, 9000))
-      border:SetFrameLevel(math.min(level + 20, 9000))
+    local function place(bar, width, height)
+      bar:ClearAllPoints()
+      if mark.floating then
+        bar:SetParent(UIParent)
+        bar:SetFrameStrata("HIGH")
+      else
+        if bar:GetParent() ~= button then bar:SetParent(button) end
+        bar:SetFrameLevel(math.min(level + 20, 9000))
+      end
+      -- Center on the button frame. Anchoring to the icon texture, or to a
+      -- status-bar fill, left the highlight with no size on this client.
+      bar:SetPoint("CENTER", button, "CENTER", 0, 0)
+      bar:SetSize(width, height)
+      bar:SetValue(amount)
+      bar:Show()
     end
-    driver:SetValue(amount)
-    local fill = driver:GetStatusBarTexture()
-    border:ClearAllPoints()
-    if fill then
-      border:SetAllPoints(fill)
-    else
-      border:SetAllPoints(driver)
+    place(mark.wash, w, h)
+    place(mark.ring, w * 1.45, h * 1.45)
+    local ringTex = mark.ring:GetStatusBarTexture()
+    if ringTex and ringTex.SetTexCoord then
+      ringTex:SetTexCoord(RING_COORD[1], RING_COORD[2], RING_COORD[3], RING_COORD[4])
     end
-    border.glow:SetSize(w * 1.9, w * 1.9)
-    driver:Show()
-    border:Show()
   end)
   if not placed then return false end
-  if type(amount) == "number" and not isSecret(amount) and amount > 0.5 then
+  local plain = type(amount) == "number" and not isSecret(amount)
+  if plain and amount > 0.5 then
     startButtonGlow(button)
+  else
+    stopButtonGlow(button)
   end
   trackBorderUsed[button] = true
   return true
@@ -786,6 +768,12 @@ local function updateTrackBorders(spellKey)
   for button in pairs(trackBorderUsed) do
     trackBorderUsed[button] = nil
   end
+  for button in pairs(trackClipUsed) do
+    trackClipUsed[button] = nil
+  end
+  for _, mark in pairs(trackClips) do
+    if mark.frame then mark.frame:Hide() end
+  end
   local labels = {}
   if spellKey then
     local buttons = actionButtons()
@@ -798,11 +786,9 @@ local function updateTrackBorders(spellKey)
       end
     end
   end
-  for button, border in pairs(trackBorders) do
+  for button, mark in pairs(trackBorders) do
     if not trackBorderUsed[button] then
-      border:Hide()
-      if border._driver then border._driver:Hide() end
-      stopButtonGlow(button)
+      hideTrackMark(mark, button)
     end
   end
   if not spellKey then
@@ -913,12 +899,112 @@ local function shownTrackingKey(snap)
   return bestKey
 end
 
--- Creature type is often secret, so the spell cannot be compared in Lua.
--- Each matching bar button gets a curve peaked on its type id; the status bar
--- shows the border only for the id currently in the tracking window.
+-- Same reveal as the tracking icon. A clip the size of the button holds one
+-- green cell per tracking spell on that button, spaced along a reverse-fill
+-- bar. SetValue(secret type id) slides only the matching cell into the clip.
+local function makeSecretClip(parent, ids)
+  local frame = CreateFrame("Frame", nil, parent)
+  silence(frame)
+  frame:SetClipsChildren(true)
+  local ruler = CreateFrame("StatusBar", nil, frame)
+  silence(ruler)
+  ruler:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+  ruler:SetMinMaxValues(0, TRACK_SLOTS)
+  ruler:SetReverseFill(true)
+  ruler:SetAlpha(0)
+  local fill = ruler:GetStatusBarTexture()
+  if not fill then return nil end
+  local cells = {}
+  for i = 1, #ids do
+    local cell = CreateFrame("Frame", nil, frame)
+    silence(cell)
+    local function edge()
+      local tex = cell:CreateTexture(nil, "OVERLAY")
+      tex:SetColorTexture(0.25, 1, 0.4, 1)
+      return tex
+    end
+    local thickness = 2
+    local top = edge()
+    top:SetPoint("TOPLEFT")
+    top:SetPoint("TOPRIGHT")
+    top:SetHeight(thickness)
+    local bottom = edge()
+    bottom:SetPoint("BOTTOMLEFT")
+    bottom:SetPoint("BOTTOMRIGHT")
+    bottom:SetHeight(thickness)
+    local left = edge()
+    left:SetPoint("TOPLEFT", 0, -thickness)
+    left:SetPoint("BOTTOMLEFT", 0, thickness)
+    left:SetWidth(thickness)
+    local right = edge()
+    right:SetPoint("TOPRIGHT", 0, -thickness)
+    right:SetPoint("BOTTOMRIGHT", 0, thickness)
+    right:SetWidth(thickness)
+    cell.typeId = ids[i]
+    cells[i] = cell
+  end
+  return {
+    frame = frame,
+    ruler = ruler,
+    fill = fill,
+    cells = cells,
+    key = table.concat(ids, ","),
+    floating = parent == UIParent,
+  }
+end
+
+local function placeSecretClip(button, ids, typeId)
+  local key = table.concat(ids, ",")
+  local mark = trackClips[button]
+  if not mark or mark.key ~= key then
+    local ok, created = pcall(makeSecretClip, button, ids)
+    if not ok or not created then
+      ok, created = pcall(makeSecretClip, UIParent, ids)
+    end
+    if not ok or not created then return false end
+    if mark and mark.frame then mark.frame:Hide() end
+    mark = created
+    trackClips[button] = mark
+  end
+  local placed = pcall(function()
+    local w = plainNumber(button.GetWidth and button:GetWidth()) or 36
+    local h = plainNumber(button.GetHeight and button:GetHeight()) or w
+    local level = plainNumber(button.GetFrameLevel and button:GetFrameLevel()) or 1
+    local frame = mark.frame
+    frame:ClearAllPoints()
+    if mark.floating then
+      frame:SetFrameStrata("HIGH")
+      frame:SetPoint("CENTER", button, "CENTER", 0, 0)
+      frame:SetSize(w, h)
+    else
+      if frame:GetParent() ~= button then frame:SetParent(button) end
+      frame:SetFrameLevel(math.min(level + 25, 9000))
+      frame:SetAllPoints(button)
+    end
+    mark.ruler:ClearAllPoints()
+    mark.ruler:SetPoint("TOPRIGHT", frame, "TOPRIGHT")
+    mark.ruler:SetSize(TRACK_SLOTS * w, h)
+    mark.ruler:SetValue(typeId)
+    for i = 1, #mark.cells do
+      local cell = mark.cells[i]
+      cell:ClearAllPoints()
+      cell:SetSize(w, h)
+      cell:SetPoint("TOPLEFT", mark.fill, "TOPLEFT", (cell.typeId - 1) * w, 0)
+    end
+    mark.ruler:Show()
+    frame:Show()
+  end)
+  if not placed then return false end
+  trackClipUsed[button] = true
+  return true
+end
+
 local function applySecretMarks(snap)
   for button in pairs(trackBorderUsed) do
     trackBorderUsed[button] = nil
+  end
+  for button in pairs(trackClipUsed) do
+    trackClipUsed[button] = nil
   end
   local labels = {}
   local tried = 0
@@ -936,22 +1022,21 @@ local function applySecretMarks(snap)
         end
         if #ids > 0 then
           tried = tried + 1
-          local curve = curveForIds(ids)
-          if curve then
-            local ok, amount = pcall(curve.Evaluate, curve, snap.typeId)
-            if ok and amount ~= nil and placeTrackBorder(button, amount) then
-              labels[#labels + 1] = buttonLabel(button)
-            end
+          if placeSecretClip(button, ids, snap.typeId) then
+            labels[#labels + 1] = buttonLabel(button)
           end
         end
       end
     end
   end
-  for button, border in pairs(trackBorders) do
+  for button, mark in pairs(trackBorders) do
     if not trackBorderUsed[button] then
-      border:Hide()
-      if border._driver then border._driver:Hide() end
-      stopButtonGlow(button)
+      hideTrackMark(mark, button)
+    end
+  end
+  for button, mark in pairs(trackClips) do
+    if not trackClipUsed[button] and mark.frame then
+      mark.frame:Hide()
     end
   end
   if not snap or not snap.show then
@@ -961,7 +1046,7 @@ local function applySecretMarks(snap)
   elseif #labels > 0 then
     highlightDebug = "bar secret on " .. table.concat(labels, ", ")
   elseif tried > 0 then
-    highlightDebug = "bar secret curve failed"
+    highlightDebug = "bar secret clip failed"
   else
     highlightDebug = "bar secret unmatched"
   end

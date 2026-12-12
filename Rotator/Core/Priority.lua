@@ -217,6 +217,73 @@ function Priority.stingIsImmune(state)
   return bag ~= nil and bag[guid] == true
 end
 
+function Priority.markIsImmune(state)
+  local guid = state and state.targetGUID
+  if not guid then return false end
+  local bag = state.markImmune
+  return bag ~= nil and bag[guid] == true
+end
+
+-- How long the tracked bar has to show Mark or Sting after the cast.
+local BAR_SHOW_WAIT = 2
+
+local function watchOpen(state, key, now)
+  local watch = state.debuffWatch and state.debuffWatch[key]
+  return watch ~= nil and (now or 0) < watch.untilAt
+end
+
+--- Remember a Mark or Sting cast so a tracked bar that never lights can blacklist it.
+function Priority.noteDebuffCast(state, key, guid, now)
+  if key ~= SPELLS.MARK and key ~= SPELLS.STING then return end
+  now = now or 0
+  state.debuffWatch = state.debuffWatch or {}
+  state.debuffWatch[key] = {
+    guid = guid or state.targetGUID or "current",
+    at = now,
+    untilAt = now + BAR_SHOW_WAIT,
+  }
+end
+
+local function rememberImmune(state, key, guid)
+  if not guid then return end
+  local field = (key == SPELLS.STING) and "stingImmune" or "markImmune"
+  state[field] = state[field] or {}
+  state[field][guid] = true
+  local bag = state.debuffs and state.debuffs[guid]
+  if bag then bag[key] = nil end
+end
+
+--- Close watches whose bar appeared, and blacklist a cast whose bar stayed down.
+-- Returns the spell key when a target was just marked immune.
+function Priority.resolveDebuffBars(state, now)
+  local watches = state.debuffWatch
+  if not watches then return nil end
+  now = now or 0
+  local found
+  for _, key in ipairs({ SPELLS.MARK, SPELLS.STING }) do
+    local watch = watches[key]
+    if watch then
+      local guid = state.targetGUID
+      if guid and watch.guid ~= guid and watch.guid ~= "current" then
+        watches[key] = nil
+      else
+        local shown = state.cdm and state.cdm[key]
+        if shown == true then
+          watches[key] = nil
+        elseif now >= watch.untilAt and shown == false then
+          local id = (watch.guid ~= "current" and watch.guid) or guid
+          rememberImmune(state, key, id)
+          watches[key] = nil
+          found = key
+        elseif now >= watch.untilAt then
+          watches[key] = nil
+        end
+      end
+    end
+  end
+  return found
+end
+
 --- Apply one target combat-text result to an open Serpent Sting watch.
 -- Returns "immune", "resist", or nil.
 function Priority.applyStingAnswer(state, action, school, now)
@@ -229,6 +296,7 @@ function Priority.applyStingAnswer(state, action, school, now)
   clearStingTimer(state, watch.guid)
   state.stingWatch = nil
   state.stingPending = nil
+  if state.debuffWatch then state.debuffWatch[SPELLS.STING] = nil end
   if action == "IMMUNE" then
     state.stingImmune = state.stingImmune or {}
     state.stingImmune[watch.guid] = true
@@ -293,6 +361,8 @@ end
 --- True when we should press Mark/Sting now (missing, or Sting inside refresh window).
 local function debuffNeedsApply(state, key, now, refreshWithin)
   refreshWithin = refreshWithin or 0
+  -- The cast just went out. Wait for the tracked bar before asking again.
+  if watchOpen(state, key, now) then return false end
   -- CDM down → apply.
   if state.cdm and state.cdm[key] == false then
     return true
@@ -409,24 +479,46 @@ local function spellReadyTime(state, key, now)
   return math.max(free, cd)
 end
 
--- Cast time of Aimed / Sniper, or nil for a GCD spell.
-local function castLength(state, key)
+-- Cast time of Aimed / Sniper at `at`, or nil for a GCD spell.
+-- Rapid Fire is ranged attack speed: while it still covers the cast, that
+-- portion runs at 1 + haste. Time after the buff falls off is full speed.
+-- The global cooldown is not attack speed and stays at its normal length.
+local function castLength(state, key, at)
   local tm = timings(state)
-  if key == SPELLS.AIMED then return tm.aimed_cast or 2 end
-  if key == SPELLS.SNIPER then return tm.sniper_cast or 4 end
-  return nil
+  local base
+  if key == SPELLS.AIMED then base = tm.aimed_cast or 2
+  elseif key == SPELLS.SNIPER then base = tm.sniper_cast or 4
+  else return nil end
+  local untilAt = state and state.rapidFireUntil
+  local haste = tm.rapid_fire_haste or 0
+  at = at or 0
+  if type(untilAt) ~= "number" or haste <= 0 or untilAt <= at then
+    return base
+  end
+  local speed = 1 + haste
+  local window = untilAt - at
+  local done = window * speed
+  if done >= base - 0.0001 then
+    return base / speed
+  end
+  return window + (base - done)
 end
 
 local function isCastTime(key)
   return key == SPELLS.AIMED or key == SPELLS.SNIPER
 end
 
--- When this spell would finish if started at the earliest legal moment.
--- Includes the global cooldown and the spell's own cooldown, then the cast or GCD.
+-- When this spell stops occupying the player if started at the earliest legal moment.
+-- Includes the global cooldown and the spell's own cooldown, then the longer of
+-- the cast and the GCD. A hasted Aimed Shot can end before the GCD does.
 local function finishTime(state, key, now)
   local tm = timings(state)
-  local dur = castLength(state, key) or (tm.gcd or 1.5)
-  return spellReadyTime(state, key, now) + dur
+  local start = spellReadyTime(state, key, now)
+  local gcd = tm.gcd or 1.5
+  local cast = castLength(state, key, start)
+  local dur = cast or gcd
+  if cast and cast < gcd then dur = gcd end
+  return start + dur
 end
 
 -- Higher rank loses to an earlier deadline. Arcane sits under Hawk so a hawk
@@ -457,7 +549,9 @@ local function stingDeadline(state, now)
   if state.hasSting == false or Priority.stingIsImmune(state) then return nil end
   if state.hasHostileTarget == false or state.targetGUID == nil then return nil end
   if not spellInRange(state, SPELLS.STING) then return nil end
-  if state.cdm and state.cdm[SPELLS.STING] == false then return now end
+  if not watchOpen(state, SPELLS.STING, now) and state.cdm and state.cdm[SPELLS.STING] == false then
+    return now
+  end
   local exp = debuffExpiresAt(state, SPELLS.STING)
   if exp == nil then return nil end
   if exp <= now then return now end
@@ -596,7 +690,7 @@ local function presentSuggestion(state, now, candidates, order)
 end
 
 local function markDeadline(state, now)
-  if state.hasMark == false then return nil end
+  if state.hasMark == false or Priority.markIsImmune(state) then return nil end
   if state.hasHostileTarget == false or state.targetGUID == nil then return nil end
   if not spellInRange(state, SPELLS.MARK) then return nil end
   if debuffNeedsApply(state, SPELLS.MARK, now, 0) then return now end
@@ -672,7 +766,7 @@ local function evaluateMarksmanAt(state, now)
 
   local t = timings(state)
 
-  if canDebuff and state.hasMark ~= false then
+  if canDebuff and state.hasMark ~= false and not Priority.markIsImmune(state) then
     if debuffNeedsApply(state, SPELLS.MARK, now, 0) then
       add(SPELLS.MARK)
     end
@@ -762,7 +856,7 @@ function Priority.evaluateAt(state, now)
   end
 
   -- Mark (only when missing; 120s, no early refresh)
-  if canDebuff and state.hasMark ~= false then
+  if canDebuff and state.hasMark ~= false and not Priority.markIsImmune(state) then
     if debuffNeedsApply(state, SPELLS.MARK, now, 0) then
       add(SPELLS.MARK)
     end
@@ -849,7 +943,7 @@ function Priority.applyCast(state, key, castTime, now)
     state.lastShared = castTime
   end
 
-  local len = castLength(state, key)
+  local len = castLength(state, key, castTime)
   if len then
     state.castingKey = key
     state.castingUntil = castTime + len
@@ -862,6 +956,10 @@ function Priority.applyCast(state, key, castTime, now)
 
   if key == SPELLS.TRUESHOT then
     state.trueshotActive = true
+  end
+
+  if key == SPELLS.RAPID_FIRE then
+    state.rapidFireUntil = castTime + (t.rapid_fire_duration or 15)
   end
 
   if key == SPELLS.MARK or key == SPELLS.STING then
@@ -934,12 +1032,13 @@ function Priority.queue(state, now, depth)
       castAt = math.max(castAt, t + sug.expiresIn)
     end
     Priority.applyCast(sim, sug.key, castAt, castAt)
-    local len = castLength(sim, sug.key)
+    local len = castLength(sim, sug.key, castAt)
     local tm = timings(sim)
-    if len then
+    local gcd = tm.gcd or 1.5
+    if len and len > gcd then
       t = castAt + len
     else
-      t = castAt + tm.gcd
+      t = castAt + gcd
     end
   end
 
@@ -976,6 +1075,7 @@ function Priority.cooldownRow(state, now)
 end
 
 Priority.copyTable = copyTable
+Priority.castLength = castLength
 Priority.hawksUp = hawksUp
 Priority.sharedChoice = sharedChoice
 Priority.isReady = isReady

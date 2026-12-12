@@ -48,6 +48,58 @@ local function bindingCommandForSlot(slot)
   return nil
 end
 
+local MOD_TOKENS = {
+  { "CONTROL%-", "C" },
+  { "CTRL%-", "C" },
+  { "STRG%-", "C" },
+  { "SHIFT%-", "S" },
+  { "ALT%-", "A" },
+}
+
+local NUMPAD_SYMBOL = {
+  NUMPADPLUS = "+",
+  NUMPADMINUS = "-",
+  NUMPADMULTIPLY = "*",
+  NUMPADDIVIDE = "/",
+  NUMPADDECIMAL = ".",
+  NUMPADEQUALS = "=",
+  NUMPADENTER = "E",
+  ["NUMPAD+"] = "+",
+  ["NUMPAD-"] = "-",
+  ["NUMPAD*"] = "*",
+  ["NUMPAD/"] = "/",
+  ["NUMPAD."] = ".",
+}
+
+local function peelModifiers(text)
+  local prefix = ""
+  local rest = text
+  local changed = true
+  while changed do
+    changed = false
+    local upper = rest:upper()
+    for i = 1, #MOD_TOKENS do
+      local token, short = MOD_TOKENS[i][1], MOD_TOKENS[i][2]
+      local plain = token:gsub("%%", "")
+      if upper:sub(1, #plain) == plain then
+        prefix = prefix .. short
+        rest = rest:sub(#plain + 1)
+        changed = true
+        break
+      end
+    end
+  end
+  return prefix, rest
+end
+
+-- "Num Pad 1" is longer than the HUD allows, so the old cutoff showed "num p".
+local function numpadLabel(rest)
+  local compact = rest:upper():gsub("[%s%-]", "")
+  local digit = compact:match("^NUMPAD(%d)$")
+  if digit then return digit end
+  return NUMPAD_SYMBOL[compact]
+end
+
 local function abbreviateKey(key)
   if not key or type(key) ~= "string" or key == "" then return nil end
   local text
@@ -64,7 +116,21 @@ local function abbreviateKey(key)
     end
   end
   text = text or key
-  -- Compact common forms: SHIFT-2 → S2, CTRL-ALT-Q → CAQ, NUMPAD1 → N1
+  local prefix, rest = peelModifiers(text)
+  if prefix == "" then
+    local letter, tail = rest:match("^([CAScas])%-(.+)$")
+    if letter and numpadLabel(tail) then
+      prefix, rest = letter:upper(), tail
+    end
+  end
+  local pad = numpadLabel(rest)
+  if pad then
+    local shown = prefix .. "num " .. pad
+    if #shown > 5 then shown = prefix .. "num" .. pad end
+    if #shown > 5 then shown = shown:sub(1, 5) end
+    return shown
+  end
+  -- Compact common forms: SHIFT-2 → S2, CTRL-ALT-Q → CAQ
   text = text:gsub("STRG%-", "C")
   text = text:gsub("CTRL%-", "C")
   text = text:gsub("ALT%-", "A")
@@ -74,8 +140,6 @@ local function abbreviateKey(key)
   text = text:gsub("BUTTON3", "M3")
   text = text:gsub("BUTTON4", "M4")
   text = text:gsub("BUTTON5", "M5")
-  text = text:gsub("NUMPAD", "N")
-  text = text:gsub("NUMPADPLUS", "N+")
   text = text:gsub("%-", "")
   if #text > 5 then
     text = text:sub(1, 5)

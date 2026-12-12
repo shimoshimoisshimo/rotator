@@ -30,13 +30,23 @@ local function wantSpellIDs(key)
   if key == Data.SPELLS.STING then
     return Data.STING_IDS or { [Data.SPELL_IDS.sting] = true }
   end
+  if key == Data.SPELLS.TRUESHOT then
+    return Data.TRUESHOT_IDS
+  end
+  if key == Data.SPELLS.ASPECT_HAWK then
+    return Data.ASPECT_HAWK_IDS
+  end
+  if key == Data.SPELLS.RAPID_FIRE then
+    return { [Data.SPELL_IDS.rapid_fire] = true }
+  end
   return nil
 end
 
 local function infoMatches(info, idSet, nameKey)
-  if type(info) ~= "table" then return false end
+  if type(info) ~= "table" or isSecret(info) then return false end
   local function hit(id)
-    return type(id) == "number" and idSet[id]
+    if isSecret(id) or type(id) ~= "number" then return false end
+    return idSet[id] and true or false
   end
   if hit(info.spellID) or hit(info.overrideSpellID) or hit(info.overrideTooltipSpellID) then
     return true
@@ -48,7 +58,7 @@ local function infoMatches(info, idSet, nameKey)
     end
   end
   -- Name fallback when ranks differ.
-  if nameKey and C_Spell and C_Spell.GetSpellName and info.spellID then
+  if nameKey and C_Spell and C_Spell.GetSpellName and info.spellID and not isSecret(info.spellID) then
     local ok, name = pcall(C_Spell.GetSpellName, info.spellID)
     if ok and type(name) == "string" and Data.NameMatches(name, nameKey) then
       return true
@@ -132,8 +142,15 @@ function CDM.IsTrackedAuraActive(key)
       local okE, iter, state, ctrl = pcall(pool.EnumerateActive, pool)
       if okE and iter then
         for item in iter, state, ctrl do
-          local okC, cid = pcall(item.GetCooldownID, item)
-          if okC and type(cid) == "number" and want[cid] and isAuraCategory(want[cid]) then
+          local cid
+          if type(item.GetCooldownID) == "function" then
+            local okC, got = pcall(item.GetCooldownID, item)
+            if okC then cid = got end
+          end
+          if (isSecret(cid) or type(cid) ~= "number") and not isSecret(item.cooldownID) then
+            cid = item.cooldownID
+          end
+          if type(cid) == "number" and not isSecret(cid) and want[cid] and isAuraCategory(want[cid]) then
             local active = item.isActive
             if not isSecret(active) then
               if active == true then return true end
@@ -155,7 +172,13 @@ end
 
 function CDM.Debug()
   local lines = {}
-  for _, key in ipairs({ Data.SPELLS.MARK, Data.SPELLS.STING }) do
+  for _, key in ipairs({
+    Data.SPELLS.MARK,
+    Data.SPELLS.STING,
+    Data.SPELLS.TRUESHOT,
+    Data.SPELLS.ASPECT_HAWK,
+    Data.SPELLS.RAPID_FIRE,
+  }) do
     local ids = resolveCooldownIDs(key)
     local n = 0
     for _ in pairs(ids) do n = n + 1 end

@@ -15,6 +15,15 @@ local function assert_eq(a, b, msg)
   end
 end
 
+local function assert_near(a, b, msg)
+  if type(a) ~= "number" or math.abs(a - b) > 0.001 then
+    failed = failed + 1
+    print("FAIL: " .. msg .. " (got " .. tostring(a) .. ", want " .. tostring(b) .. ")")
+  else
+    print("ok: " .. msg)
+  end
+end
+
 local function fresh(guid)
   return {
     targetGUID = guid or "boss",
@@ -39,8 +48,9 @@ local function press(state, now)
   -- Sync hawks from applyCast already updates state.hawks
   local t = state.timings
   local nextTime
-  if sug.key == S.AIMED then
-    nextTime = castAt + (t.aimed_cast or Data.DEFAULTS.aimed_cast)
+  if sug.key == S.AIMED or sug.key == S.SNIPER then
+    local len = Priority.castLength(state, sug.key, castAt)
+    nextTime = castAt + (len or (t.aimed_cast or Data.DEFAULTS.aimed_cast))
     state.castingKey = nil
     state.castingUntil = nextTime
   else
@@ -819,6 +829,42 @@ do
   assert_eq(sug and sug.key == S.AIMED and sug.ready == true, false, "multi cooldown keeps aimed from being the press")
 end
 
+-- 21) A cast whose tracked bar stays down is immune for that target
+do
+  local state = fresh()
+  state.hasHostileTarget = true
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.applyCast(state, S.STING, 1.5, 1.5)
+  state.cdm = { mark = false, sting = false }
+  Priority.noteDebuffCast(state, S.MARK, "boss", 0)
+  Priority.noteDebuffCast(state, S.STING, "boss", 1.5)
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  local sug = Priority.evaluate(state, 1.6)
+  assert_eq(sug.key ~= S.MARK and sug.key ~= S.STING, true, "open bar watch does not ask again yet")
+  assert_eq(Priority.resolveDebuffBars(state, 1.6), nil, "bar still has time to appear")
+  assert_eq(Priority.resolveDebuffBars(state, 2), S.MARK, "mark bar never showed")
+  assert_eq(Priority.resolveDebuffBars(state, 3.5), S.STING, "sting bar never showed")
+  assert_eq(Priority.stingIsImmune(state), true, "sting stays off this target")
+  assert_eq(Priority.markIsImmune(state), true, "mark stays off this target")
+  sug = Priority.evaluate(state, 4)
+  assert_eq(sug.key ~= S.MARK and sug.key ~= S.STING, true, "immune mark and sting are skipped")
+  state.cdm.sting = true
+  Priority.noteDebuffCast(state, S.STING, "mob2", 5)
+  state.targetGUID = "mob2"
+  state.debuffs.mob2 = {}
+  assert_eq(Priority.resolveDebuffBars(state, 5.2), nil, "a bar that lights is not immune")
+  assert_eq(Priority.stingIsImmune(state), false, "other target is not immune")
+  state = fresh()
+  state.cdm = { sting = false }
+  Priority.noteDebuffCast(state, S.STING, "boss", 10)
+  Priority.noteStingCast(state, "boss", 10)
+  Priority.holdStingAnswer(state, "RESIST", nil, 10.2)
+  assert_eq(state.debuffWatch and state.debuffWatch[S.STING], nil, "resist closes the bar watch")
+  assert_eq(Priority.resolveDebuffBars(state, 13), nil, "a resist does not become immunity")
+  assert_eq(Priority.stingIsImmune(state), false, "resist leaves sting available")
+end
+
 assert_eq(Data.KeyFromSpellID(2643), S.MULTI, "multi rank 1")
 assert_eq(Data.KeyFromSpellID(25294), S.MULTI, "multi rank 5")
 assert_eq(Data.NameMatches("Multi-Shot", S.MULTI), true, "multi name")
@@ -850,6 +896,62 @@ _, mode = TestMode.Remaining(nil, 0)
 assert_eq(mode, "unknown", "no alert yet is unknown")
 assert_eq(TestMode.FormatRemaining(125), "2:05", "long cooldown shows minutes")
 assert_eq(TestMode.FormatRemaining(nil), "?", "missing remaining is a question mark")
+
+-- Rapid Fire is 40% attack speed. Aimed and Sniper finish sooner while it is up.
+do
+  local haste = Data.DEFAULTS.rapid_fire_haste
+  local aimed = Data.DEFAULTS.aimed_cast / (1 + haste)
+  local sniper = Data.DEFAULTS.sniper_cast / (1 + haste)
+  local up = { timings = Data.DEFAULTS, rapidFireUntil = 100 }
+  assert_near(Priority.castLength(up, S.AIMED, 0), aimed, "rapid fire shortens aimed to 2 / 1.4")
+  assert_near(Priority.castLength(up, S.SNIPER, 0), sniper, "rapid fire shortens sniper to 4 / 1.4")
+  assert_eq(Priority.castLength(up, S.ARCANE, 0), nil, "instants stay instant under rapid fire")
+  local down = { timings = Data.DEFAULTS, rapidFireUntil = 0 }
+  assert_eq(Priority.castLength(down, S.AIMED, 0), Data.DEFAULTS.aimed_cast, "aimed is full length after rapid fire")
+
+  local partial = { timings = Data.DEFAULTS, rapidFireUntil = 0.5 }
+  local done = 0.5 * (1 + haste)
+  local expect = 0.5 + (Data.DEFAULTS.aimed_cast - done)
+  assert_near(Priority.castLength(partial, S.AIMED, 0), expect, "haste only covers the buff that is left")
+
+  -- Same window as the GCD-vs-sting case. Unhasted aimed finishes at 15.2.
+  -- Haste frees the player at 14.7, before the sting at 15.
+  local state = fresh()
+  Priority.applyCast(state, S.STING, 0, 0)
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.applyCast(state, S.HAWK, 0, 0)
+  Priority.applyCast(state, S.HAWK, 6, 6)
+  state.gcdUntil = 13.2
+  state.castingUntil = 0
+  state.lastShared = 10
+  state.lastCast[S.AIMED] = nil
+  state.rapidFireUntil = 30
+  local sug = Priority.evaluate(state, 12.5)
+  assert_eq(sug.key, S.AIMED, "rapid fire lets aimed finish before sting")
+
+  state.rapidFireUntil = 13.0
+  sug = Priority.evaluate(state, 12.5)
+  assert_eq(sug.key, S.STING, "rapid fire that ends before the cast does not shorten aimed")
+end
+
+-- Marksmanship: a 4s sniper that would miss sting fits once Rapid Fire is up.
+do
+  local state = marksman()
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.applyCast(state, S.STING, 0, 0)
+  state.debuffs.boss.sting = 14.5
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.castingKey = nil
+  state.lastCast[S.ARCANE] = 10
+  state.lastCast[S.AIMED] = 10
+  state.lastCast[S.SNIPER] = nil
+  local sug = Priority.evaluate(state, 11)
+  assert_eq(sug.key, S.STING, "sniper waits when the full cast misses sting")
+  state.rapidFireUntil = 30
+  sug = Priority.evaluate(state, 11)
+  assert_eq(sug.key, S.SNIPER, "rapid fire lets sniper finish before sting")
+end
 
 if failed > 0 then
   print(failed .. " failures")
