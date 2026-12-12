@@ -705,9 +705,8 @@ local function shotDeadline(state, key, now)
 end
 
 -- A lower shot is skipped when a higher one is due before this cast would finish.
--- Sniper is the exception for Arcane and Aimed: those only block it when they
--- are already the press. Their 6s cooldowns always come up during a 4s cast,
--- so a finish-time check would never leave a gap to fill.
+-- Sniper Shot is only started when that finish is before Arcane and Aimed are
+-- available. Rapid Fire shortens the cast, so a window that misses at 4s can fit.
 local MM_ABOVE = {
   [SPELLS.ARCANE] = { SPELLS.MARK, SPELLS.STING },
   [SPELLS.AIMED] = { SPELLS.MARK, SPELLS.STING, SPELLS.ARCANE },
@@ -726,18 +725,15 @@ local function mmBlocked(state, key, now)
   if not above then return false end
   for i = 1, #above do
     local higher = above[i]
-    local limit = finish
-    if key == SPELLS.SNIPER and (higher == SPELLS.ARCANE or higher == SPELLS.AIMED) then
-      limit = spellReadyTime(state, key, now)
-    end
-    if missesDeadline(mmDeadline(state, higher, now), limit) then
+    if missesDeadline(mmDeadline(state, higher, now), finish) then
       return true
     end
   end
   return false
 end
 
---- Marksmanship: Mark, Sting, Arcane, Aimed, then Sniper while those are not the press.
+--- Marksmanship: Mark, Sting, Arcane, Aimed, then Sniper when its cast
+-- finishes before Arcane and Aimed are available.
 local function evaluateMarksmanAt(state, now)
   local candidates = {}
   local canDebuff = state.hasHostileTarget ~= false and state.targetGUID ~= nil

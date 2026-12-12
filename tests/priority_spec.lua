@@ -696,7 +696,8 @@ do
   assert_eq(sug.ready, false, "arcane still on cooldown")
 end
 
--- 26) Sniper fills the gap while Arcane and Aimed are still on cooldown
+-- 26) Sniper only when the cast finishes before Arcane and Aimed are available.
+-- Rapid Fire's shorter cast can open a window the 4s cast would miss.
 do
   local state = marksman()
   Priority.applyCast(state, S.MARK, 0, 0)
@@ -706,17 +707,26 @@ do
   state.castingUntil = 0
   state.castingKey = nil
   state.lastCast[S.ARCANE] = 0 -- ready at 6
-  state.lastCast[S.AIMED] = 1.5 -- ready at 7.5; cast ended at 3.5
-  local sug = Priority.evaluate(state, 3.5)
-  assert_eq(sug.key, S.SNIPER, "mm sniper fills the gap after aimed")
-  local q = Priority.queue(state, 3.5, 2)
-  assert_eq(q[1] and q[1].key, S.SNIPER, "mm plan starts with sniper in the gap")
-  assert_eq(q[2] and q[2].key, S.ARCANE, "mm arcane follows the sniper cast")
+  state.lastCast[S.AIMED] = 0 -- ready at 6
+  local sug = Priority.evaluate(state, 0) -- 4s cast finishes at 4, before 6
+  assert_eq(sug.key, S.SNIPER, "sniper fits before arcane and aimed")
+  local q = Priority.queue(state, 0, 2)
+  assert_eq(q[1] and q[1].key, S.SNIPER, "plan starts with sniper")
+  assert_eq(q[2] and q[2].key, S.ARCANE, "arcane follows the sniper cast")
+  sug = Priority.evaluate(state, 2.5) -- finishes at 6.5, after arcane at 6
+  assert_eq(sug.key, S.ARCANE, "sniper waits when arcane is up before the cast ends")
+  state.rapidFireUntil = 100 -- 4/1.4s cast finishes at ~5.36, still before 6
+  sug = Priority.evaluate(state, 2.5)
+  assert_eq(sug.key, S.SNIPER, "rapid fire lets sniper finish before arcane")
+  state.rapidFireUntil = 3.5 -- only 1s of haste, then the rest of the 4s cast
+  sug = Priority.evaluate(state, 2.5)
+  assert_eq(sug.key, S.ARCANE, "rapid fire that drops mid-cast does not clear arcane")
+  state.rapidFireUntil = 0
   sug = Priority.evaluate(state, 6)
-  assert_eq(sug.key, S.ARCANE, "mm arcane beats sniper when arcane is ready")
+  assert_eq(sug.key, S.ARCANE, "arcane beats sniper when arcane is ready")
   state.lastCast[S.AIMED] = nil
   sug = Priority.evaluate(state, 0)
-  assert_eq(sug.key, S.AIMED, "mm aimed beats sniper when aimed is ready")
+  assert_eq(sug.key, S.AIMED, "aimed beats sniper when aimed is ready")
   state.hasSniper = false
   state.lastCast[S.AIMED] = 0
   sug = Priority.evaluate(state, 1)

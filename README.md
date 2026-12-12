@@ -71,9 +71,9 @@ Hawks are tracked from your Summon Hawk casts and the game's totem-slot events (
 2. Serpent Sting — keep it up, but don't clip it.
 3. Arcane Shot on cooldown.
 4. Aimed Shot.
-5. Sniper Shot when Arcane Shot and Aimed Shot are on cooldown.
+5. Sniper Shot, when the cast finishes before Arcane Shot and Aimed Shot are available. Rapid Fire's shorter cast counts.
 
-Aimed Shot also waits if Arcane Shot would be ready before the cast ends. Sniper Shot does not wait for those two to come off cooldown during its cast; it only waits when one of them is already the press. Aimed Shot and Multi-Shot share a cooldown, so either press locks both. Multi-Shot is not in this list.
+Aimed Shot also waits if Arcane Shot would be ready before the cast ends. Aimed Shot and Multi-Shot share a cooldown, so either press locks both. Multi-Shot is not in this list.
 
 **Range / dead zone:** Forever uses the vanilla hunter rule. Arcane Shot, Aimed Shot, and Serpent Sting need 8–35 yd (Auto Shot window). Hunter's Mark, Summon Hawk, and Aspects have no minimum range — only a max. In the dead zone or melee, Rotator prefers Hawk/Mark over deadzone shots. `/rotator range` prints what the client reports.
 
