@@ -61,7 +61,9 @@ Bestial Wrath and Rapid Fire stay on the cooldown row. They are not part of eith
 2. Hunter's Mark, if it is not on the current target.
 3. Serpent Sting — keep it up, but don't clip it.
 4. Summon Hawk and Arcane Shot share one cooldown. Arcane Shot while both hawks have more than 6 seconds left. Inside that window Summon Hawk shows early in amber and becomes the press in the last second. A missing hawk is the press immediately.
-5. Aimed Shot, when the cast finishes before the next Serpent Sting and the next Summon Hawk. Otherwise that refresh is shown instead.
+5. Aimed Shot, when the cast finishes before the next Serpent Sting and the next Summon Hawk. Rapid Fire's shorter cast counts. Otherwise that refresh is shown instead.
+
+With Rapid Fire up the whole time, Aimed Shot goes from 2.0 seconds to about 1.43 seconds. That is shorter than the 1.5 second global cooldown, so the check uses 1.5 seconds: you can press the sting or hawk when the global cooldown ends. If Rapid Fire drops before the cast starts, the cast stays 2.0 seconds. If it drops during the cast, only the time left on the buff is sped up.
 
 Hawks are tracked from your Summon Hawk casts and the game's totem-slot events (same approach as HawkTimer). HawkTimer can keep running for hawk bars; Rotator does not draw those bars.
 
