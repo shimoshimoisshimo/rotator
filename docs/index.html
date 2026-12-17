@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Rotator — Hunter Priority HUD for WoW Forever</title>
+    <meta
+      name="description"
+      content="A priority HUD for WoW Forever hunters. Beast Mastery Turret and Marksmanship, based on WoWSims."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600&family=Teko:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="site-nav">
+      <a class="nav-brand" href="#top">Rotator</a>
+      <nav aria-label="Primary">
+        <a href="#rotation">Rotation</a>
+        <a href="#highlight">Bars</a>
+        <a href="#cdm">Setup</a>
+        <a href="#options">Options</a>
+        <a
+          href="https://toxickevinferm.github.io/hunter-guide/guide/?build=bm-turret"
+          rel="noopener noreferrer"
+          >BM Guide</a
+        >
+      </nav>
+    </header>
+
+    <main id="main">
+      <section class="hero" id="top" aria-labelledby="hero-brand">
+        <div class="hero-atmosphere" aria-hidden="true">
+          <div class="hero-grid"></div>
+          <div class="hero-glow"></div>
+          <div class="hero-ring"></div>
+        </div>
+
+        <div class="hero-copy">
+          <p class="brand" id="hero-brand">Rotator</p>
+          <h1>The best rotations based on WoWSims</h1>
+          <p class="lede">
+            Shows Forever hunters what to press next — BM Turret and
+            Marksmanship. You still hit every key.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="#rotation">See how it prioritizes</a>
+            <a
+              class="btn btn-ghost"
+              href="https://github.com/shimoshimoisshimo/rotator"
+              rel="noopener noreferrer"
+              >Download</a
+            >
+          </div>
+        </div>
+
+        <div class="hero-visual">
+          <figure class="hud-mock" id="hud-mock">
+            <div class="hud-cds">
+              <div class="hud-icon size-sm ready" title="Rapid Fire">
+                <img src="assets/rapid-fire.png" alt="" width="64" height="64" decoding="async" />
+                <span class="hk">s4</span>
+              </div>
+              <div class="hud-icon size-sm ready" title="Elune’s Light">
+                <img src="assets/elunes-light.png" alt="" width="64" height="64" decoding="async" />
+              </div>
+            </div>
+            <div class="hud-row">
+              <div class="hud-icon size-lg ready pulse" title="Hunter’s Mark">
+                <img src="assets/hunters-mark.png" alt="" width="64" height="64" decoding="async" />
+                <span class="hk">num 4</span>
+                <span class="press-ring" aria-hidden="true"></span>
+              </div>
+              <div class="hud-icon size-md queue dim" title="Aimed Shot">
+                <img src="assets/aimed-shot.png" alt="" width="64" height="64" decoding="async" />
+                <span class="hk">num 5</span>
+                <span class="swipe" aria-hidden="true"><span class="swipe-fill"></span></span>
+              </div>
+              <div class="hud-icon size-md queue amber" title="Summon Hawk">
+                <img src="assets/summon-hawk.png" alt="" width="64" height="64" decoding="async" />
+                <span class="hk">num 1</span>
+                <span class="amber-wash" aria-hidden="true"></span>
+                <span class="rem" aria-hidden="true">1.4</span>
+              </div>
+            </div>
+            <p class="hud-range" aria-hidden="true">DEADZONE</p>
+            <figcaption class="hud-caption">
+              Mark next, Aimed and Hawk after that, Rapid Fire up top
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="section what" id="what" aria-labelledby="what-title">
+        <div class="section-inner">
+          <h2 id="what-title">Reading the HUD</h2>
+          <ul class="signal-list">
+            <li>
+              <span class="swatch ready"
+                ><img src="assets/hunters-mark.png" alt="" width="64" height="64"
+              /></span>
+              <div>
+                <strong>Hit it</strong>
+                <p>Press the big one :)</p>
+              </div>
+            </li>
+            <li>
+              <span class="swatch wait"
+                ><img src="assets/rapid-fire.png" alt="" width="64" height="64"
+              /></span>
+              <div>
+                <strong>Not yet</strong>
+                <p>Dim when it’s the next press but not available yet</p>
+              </div>
+            </li>
+            <li>
+              <span class="swatch amber"
+                ><img src="assets/summon-hawk.png" alt="" width="64" height="64"
+              /></span>
+              <div>
+                <strong>Almost</strong>
+                <p>
+                  Amber overlay when an ability is off CD but it’s not time to
+                  press it yet
+                </p>
+              </div>
+            </li>
+            <li>
+              <span class="swatch oor"
+                ><img src="assets/arcane-shot.png" alt="" width="64" height="64"
+              /></span>
+              <div>
+                <strong>Range / mana</strong>
+                <p>Red when you’re out of range, Blue when you’re OOM</p>
+              </div>
+            </li>
+          </ul>
+          <figure class="hud-photo">
+            <img
+              src="assets/hud-example.png"
+              alt="Rotator HUD in Forever with Hunter’s Mark as the next press"
+              width="460"
+              height="372"
+              loading="lazy"
+              decoding="async"
+            />
+          </figure>
+        </div>
+      </section>
+
+      <section class="section rotation" id="rotation" aria-labelledby="rotation-title">
+        <div class="section-inner">
+          <h2 id="rotation-title">How it picks the next press</h2>
+          <p class="section-lede">
+            The rotation is auto detected based on your talent points. Currently
+            BM Turret and MM are supported.
+          </p>
+
+          <div class="prio-grid">
+            <div class="prio-col">
+              <h3>Beast Mastery</h3>
+              <ol class="prio-list">
+                <li>
+                  <img src="assets/trueshot-aura.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Trueshot Aura</strong>
+                    <p>If it’s missing</p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/hunters-mark.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Hunter’s Mark</strong>
+                    <p>If it’s missing.</p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/serpent-sting.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Serpent Sting</strong>
+                    <p>Refresh, but don’t clip the final tick.</p>
+                  </div>
+                </li>
+                <li>
+                  <span class="prio-pair">
+                    <img src="assets/summon-hawk.png" alt="" width="64" height="64" />
+                    <img src="assets/arcane-shot.png" alt="" width="64" height="64" />
+                  </span>
+                  <div>
+                    <strong>Hawk / Arcane</strong>
+                    <p>
+                      Hawks unless their current duration is greater than the
+                      cooldown, then arcane shot.
+                    </p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/aimed-shot.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Aimed Shot</strong>
+                    <p>
+                      If it won’t clip a serpent sting, hawk, or arcane shot.
+                    </p>
+                  </div>
+                </li>
+              </ol>
+            </div>
+
+            <div class="prio-col">
+              <h3>Marksmanship</h3>
+              <ol class="prio-list">
+                <li>
+                  <img src="assets/hunters-mark.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Hunter’s Mark</strong>
+                    <p>If it’s missing.</p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/serpent-sting.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Serpent Sting</strong>
+                    <p>Refresh, but don’t clip the final tick.</p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/arcane-shot.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Arcane Shot</strong>
+                    <p>Whenever it’s ready</p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/aimed-shot.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Aimed Shot</strong>
+                    <p>
+                      If it won’t clip serpent sting refresh or Arcane Shot
+                      cooldown.
+                    </p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/sniper-shot.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Sniper Shot</strong>
+                    <p>
+                      Filler if there’s room to cast it before other CDs come
+                      back.
+                    </p>
+                  </div>
+                </li>
+              </ol>
+            </div>
+          </div>
+
+          <p class="aside">
+            Priority comes from the
+            <a
+              href="https://toxickevinferm.github.io/hunter-guide/guide/?build=bm-turret"
+              rel="noopener noreferrer"
+              >toxickevinferm BM turret guide</a
+            >
+            and WoWSims.
+          </p>
+        </div>
+      </section>
+
+      <section class="section highlight" id="highlight" aria-labelledby="highlight-title">
+        <div class="section-inner feature-row">
+          <div class="feature-copy">
+            <h2 id="highlight-title">Your bars light up too</h2>
+            <p class="section-lede">
+              The next press gets a green border right on your action bar — so
+              you can watch the mob, not the addon.
+            </p>
+          </div>
+          <div class="feature-visual" aria-hidden="true">
+            <div class="bar-mock">
+              <div class="bar-btn">
+                <img src="assets/arcane-shot.png" alt="" width="64" height="64" />
+              </div>
+              <div class="bar-btn is-press">
+                <img src="assets/hunters-mark.png" alt="" width="64" height="64" />
+                <span class="bar-rim"></span>
+              </div>
+              <div class="bar-btn">
+                <img src="assets/aimed-shot.png" alt="" width="64" height="64" />
+              </div>
+              <div class="bar-btn">
+                <img src="assets/summon-hawk.png" alt="" width="64" height="64" />
+              </div>
+            </div>
+            <p class="feature-caption">
+              Green border is your current press, amber is your next one.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section tracking" id="tracking" aria-labelledby="tracking-title">
+        <div class="section-inner feature-row feature-row-flip">
+          <div class="feature-copy">
+            <h2 id="tracking-title">Don’t forget tracking</h2>
+            <p class="section-lede">
+              With points in the improved tracking talent, Rotator gives you an
+              indicator to remind you to swap your tracking. Only if you’re not
+              already tracking the right type.
+            </p>
+          </div>
+          <div class="feature-visual" aria-hidden="true">
+            <div class="track-mock">
+              <div class="track-slot is-cue">
+                <img src="assets/track-beasts.png" alt="" width="64" height="64" />
+                <span class="track-glow"></span>
+              </div>
+              <p class="track-label">Wrong tracking for this mob</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section cdm" id="cdm" aria-labelledby="cdm-title">
+        <div class="section-inner">
+          <h2 id="cdm-title">Cooldown Manager</h2>
+          <p class="section-lede">
+            Forever hides auras and cooldowns in combat. Rotator peeks at
+            Blizzard’s Cooldown Manager instead — so you need that set up once.
+          </p>
+
+          <ol class="steps compact">
+            <li>
+              <span class="step-n">1</span>
+              <p>
+                Esc → Options → Gameplay → Gameplay Enhancements, then turn on
+                <strong>Cooldown Manager</strong>.
+              </p>
+            </li>
+            <li>
+              <span class="step-n">2</span>
+              <p>
+                Open <strong>Advanced Cooldown Settings</strong>, add the spells
+                below (any rank is fine), and save the loadout.
+              </p>
+            </li>
+            <li>
+              <span class="step-n">3</span>
+              <p>
+                Cooldown spells go on <strong>Essential Cooldowns</strong>.
+                Auras go on <strong>Tracked Bars</strong> (or Tracked Buffs).
+                Skip Utility Cooldowns — Rotator doesn’t look there.
+              </p>
+            </li>
+            <li>
+              <span class="step-n">4</span>
+              <p>
+                In Edit Mode, leave Cooldown Manager, Tracked Bars/Buffs, and
+                Essential Cooldowns checked. Alpha 0 is fine if you want them
+                invisible — just don’t hide the frames entirely.
+              </p>
+            </li>
+          </ol>
+
+          <div class="cdm-grid">
+            <div>
+              <h3>Tracked Bars</h3>
+              <ul class="spell-list">
+                <li>Hunter’s Mark</li>
+                <li>Serpent Sting</li>
+                <li>Rapid Fire <em>(the buff)</em></li>
+                <li>Aspect of the Hawk</li>
+                <li>Trueshot Aura</li>
+              </ul>
+            </div>
+            <div>
+              <h3>Essential Cooldowns</h3>
+              <ul class="spell-list">
+                <li>Arcane Shot</li>
+                <li>Aimed Shot</li>
+                <li>Multi-Shot <em>(shares Aimed’s CD)</em></li>
+                <li>Sniper Shot <em>(MM only)</em></li>
+                <li>Rapid Fire <em>(the cooldown)</em></li>
+                <li>Elune’s Light <em>(night elf)</em></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section options" id="options" aria-labelledby="options-title">
+        <div class="section-inner">
+          <h2 id="options-title">Tweak it in-game</h2>
+          <p class="section-lede">
+            Flip what you want on or off, and paint the highlight borders so they
+            fit your UI.
+          </p>
+          <ul class="signal-list">
+            <li>
+              <span class="swatch tone-on" aria-hidden="true"></span>
+              <div>
+                <strong>Turn pieces off</strong>
+                <p>
+                  HUD, bar glow, tracking nudge — keep what helps, ditch the
+                  rest.
+                </p>
+              </div>
+            </li>
+            <li>
+              <span class="swatch tone-border" aria-hidden="true"></span>
+              <div>
+                <strong>Border colors</strong>
+                <p>
+                  Change the press and tracking borders so they don’t disappear
+                  into your bars.
+                </p>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <p>
+        Rotator — made for Forever hunters.
+        <a href="https://github.com/shimoshimoisshimo/rotator">Grab it on GitHub</a>
+      </p>
+    </footer>
+
+    <script src="script.js" defer></script>
+  </body>
+</html>
