@@ -50,7 +50,7 @@
             Marksmanship.
           </p>
           <div class="cta-row">
-            <a class="btn btn-primary" href="#highlight">See the highlights</a>
+            <a class="btn btn-primary" href="#rotation">See the rotation</a>
             <a class="btn btn-ghost" href="#cdm">Cooldown Manager setup</a>
           </div>
         </div>
@@ -152,128 +152,7 @@
         </div>
       </section>
 
-      <section class="section highlight" id="highlight" aria-labelledby="highlight-title">
-        <div class="section-inner">
-          <h2 id="highlight-title">Live action-bar highlight</h2>
-          <p class="section-lede">
-            The press lights up on your bars — a green rim on the button you should
-            hit now, so your eyes stay on the fight instead of the HUD alone.
-          </p>
-        </div>
-      </section>
-
-      <section class="section tracking" id="tracking" aria-labelledby="tracking-title">
-        <div class="section-inner">
-          <h2 id="tracking-title">Improved Tracking cue</h2>
-          <p class="section-lede">
-            When Survival’s Improved Tracking is in play, Rotator shows the Track
-            spell that matches the target’s type — only if you aren’t already on it
-            — and can highlight that button on your bars too.
-          </p>
-        </div>
-      </section>
-
-      <section class="section cdm" id="cdm" aria-labelledby="cdm-title">
-        <div class="section-inner">
-          <h2 id="cdm-title">Cooldown Manager</h2>
-          <p class="section-lede">
-            In combat the client hides aura and cooldown values. Rotator reads
-            them from Blizzard’s Cooldown Manager instead.
-          </p>
-
-          <ol class="steps compact">
-            <li>
-              <span class="step-n">1</span>
-              <p>
-                Esc → Options → Gameplay → Gameplay Enhancements → enable
-                <strong>Cooldown Manager</strong>.
-              </p>
-            </li>
-            <li>
-              <span class="step-n">2</span>
-              <p>
-                Open <strong>Advanced Cooldown Settings</strong>. Add each spell
-                below (any rank). Save the loadout.
-              </p>
-            </li>
-            <li>
-              <span class="step-n">3</span>
-              <p>
-                Spells tab → <strong>Essential Cooldowns</strong>. Buffs tab →
-                <strong>Tracked Bars</strong> (or Tracked Buffs). Utility
-                Cooldowns is not read.
-              </p>
-            </li>
-            <li>
-              <span class="step-n">4</span>
-              <p>
-                Edit Mode: leave Cooldown Manager, Tracked Bars/Buffs, and
-                Essential Cooldowns enabled. Alpha 0 is fine; hiding a frame
-                stops Rotator from reading it.
-              </p>
-            </li>
-          </ol>
-
-          <div class="cdm-grid">
-            <div>
-              <h3>Tracked Bars</h3>
-              <ul class="spell-list">
-                <li>Hunter’s Mark</li>
-                <li>Serpent Sting</li>
-                <li>Rapid Fire <em>(buff)</em></li>
-                <li>Aspect of the Hawk</li>
-                <li>Trueshot Aura</li>
-              </ul>
-            </div>
-            <div>
-              <h3>Essential Cooldowns</h3>
-              <ul class="spell-list">
-                <li>Arcane Shot</li>
-                <li>Aimed Shot</li>
-                <li>Multi-Shot <em>(shared CD)</em></li>
-                <li>Sniper Shot <em>(MM)</em></li>
-                <li>Rapid Fire <em>(cooldown)</em></li>
-                <li>Elune’s Light <em>(night elf)</em></li>
-              </ul>
-            </div>
-          </div>
-
-        </div>
-      </section>
-
-      <section class="section options" id="options" aria-labelledby="options-title">
-        <div class="section-inner">
-          <h2 id="options-title">In-game options</h2>
-          <p class="section-lede">
-            Tune Rotator from inside Forever — flip features on or off, and set
-            the highlight border colors to match your UI.
-          </p>
-          <ul class="signal-list">
-            <li>
-              <span class="swatch tone-on" aria-hidden="true"></span>
-              <div>
-                <strong>Feature toggles</strong>
-                <p>
-                  Turn pieces on or off — HUD, bar highlight, tracking cue, and
-                  the rest — without digging through SavedVariables.
-                </p>
-              </div>
-            </li>
-            <li>
-              <span class="swatch tone-border" aria-hidden="true"></span>
-              <div>
-                <strong>Border colors</strong>
-                <p>
-                  Change the press and tracking border colors so the rim reads
-                  clearly on your bars and theme.
-                </p>
-              </div>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-            <section class="section rotation" id="rotation" aria-labelledby="rotation-title">
+      <section class="section rotation" id="rotation" aria-labelledby="rotation-title">
         <div class="section-inner">
           <h2 id="rotation-title">Rotation logic</h2>
           <p class="section-lede">
@@ -381,6 +260,161 @@
           </p>
         </div>
       </section>
+
+      <section class="section highlight" id="highlight" aria-labelledby="highlight-title">
+        <div class="section-inner feature-row">
+          <div class="feature-copy">
+            <h2 id="highlight-title">Live action-bar highlight</h2>
+            <p class="section-lede">
+              The press lights up on your bars — a green rim on the button you should
+              hit now, so your eyes stay on the fight instead of the HUD alone.
+            </p>
+          </div>
+          <div class="feature-visual" aria-hidden="true">
+            <div class="bar-mock">
+              <div class="bar-btn">
+                <img src="assets/arcane-shot.png" alt="" width="64" height="64" />
+              </div>
+              <div class="bar-btn is-press">
+                <img src="assets/hunters-mark.png" alt="" width="64" height="64" />
+                <span class="bar-rim"></span>
+              </div>
+              <div class="bar-btn">
+                <img src="assets/aimed-shot.png" alt="" width="64" height="64" />
+              </div>
+              <div class="bar-btn">
+                <img src="assets/summon-hawk.png" alt="" width="64" height="64" />
+              </div>
+            </div>
+            <p class="feature-caption">Press rim on the bar button</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section tracking" id="tracking" aria-labelledby="tracking-title">
+        <div class="section-inner feature-row feature-row-flip">
+          <div class="feature-copy">
+            <h2 id="tracking-title">Improved Tracking cue</h2>
+            <p class="section-lede">
+              When Survival’s Improved Tracking is in play, Rotator shows the Track
+              spell that matches the target’s type — only if you aren’t already on it
+              — and can highlight that button on your bars too.
+            </p>
+          </div>
+          <div class="feature-visual" aria-hidden="true">
+            <div class="track-mock">
+              <div class="track-slot is-cue">
+                <img src="assets/track-beasts.png" alt="" width="64" height="64" />
+                <span class="track-glow"></span>
+              </div>
+              <p class="track-label">Switch tracking for this target</p>
+            </div>
+            <p class="feature-caption">Cue only when the type doesn’t match</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section cdm" id="cdm" aria-labelledby="cdm-title">
+        <div class="section-inner">
+          <h2 id="cdm-title">Cooldown Manager</h2>
+          <p class="section-lede">
+            In combat the client hides aura and cooldown values. Rotator reads
+            them from Blizzard’s Cooldown Manager instead.
+          </p>
+
+          <ol class="steps compact">
+            <li>
+              <span class="step-n">1</span>
+              <p>
+                Esc → Options → Gameplay → Gameplay Enhancements → enable
+                <strong>Cooldown Manager</strong>.
+              </p>
+            </li>
+            <li>
+              <span class="step-n">2</span>
+              <p>
+                Open <strong>Advanced Cooldown Settings</strong>. Add each spell
+                below (any rank). Save the loadout.
+              </p>
+            </li>
+            <li>
+              <span class="step-n">3</span>
+              <p>
+                Spells tab → <strong>Essential Cooldowns</strong>. Buffs tab →
+                <strong>Tracked Bars</strong> (or Tracked Buffs). Utility
+                Cooldowns is not read.
+              </p>
+            </li>
+            <li>
+              <span class="step-n">4</span>
+              <p>
+                Edit Mode: leave Cooldown Manager, Tracked Bars/Buffs, and
+                Essential Cooldowns enabled. Alpha 0 is fine; hiding a frame
+                stops Rotator from reading it.
+              </p>
+            </li>
+          </ol>
+
+          <div class="cdm-grid">
+            <div>
+              <h3>Tracked Bars</h3>
+              <ul class="spell-list">
+                <li>Hunter’s Mark</li>
+                <li>Serpent Sting</li>
+                <li>Rapid Fire <em>(buff)</em></li>
+                <li>Aspect of the Hawk</li>
+                <li>Trueshot Aura</li>
+              </ul>
+            </div>
+            <div>
+              <h3>Essential Cooldowns</h3>
+              <ul class="spell-list">
+                <li>Arcane Shot</li>
+                <li>Aimed Shot</li>
+                <li>Multi-Shot <em>(shared CD)</em></li>
+                <li>Sniper Shot <em>(MM)</em></li>
+                <li>Rapid Fire <em>(cooldown)</em></li>
+                <li>Elune’s Light <em>(night elf)</em></li>
+              </ul>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <section class="section options" id="options" aria-labelledby="options-title">
+        <div class="section-inner">
+          <h2 id="options-title">In-game options</h2>
+          <p class="section-lede">
+            Tune Rotator from inside Forever — flip features on or off, and set
+            the highlight border colors to match your UI.
+          </p>
+          <ul class="signal-list">
+            <li>
+              <span class="swatch tone-on" aria-hidden="true"></span>
+              <div>
+                <strong>Feature toggles</strong>
+                <p>
+                  Turn pieces on or off — HUD, bar highlight, tracking cue, and
+                  the rest — without digging through SavedVariables.
+                </p>
+              </div>
+            </li>
+            <li>
+              <span class="swatch tone-border" aria-hidden="true"></span>
+              <div>
+                <strong>Border colors</strong>
+                <p>
+                  Change the press and tracking border colors so the rim reads
+                  clearly on your bars and theme.
+                </p>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+            
     </main>
 
     <footer class="site-footer">
