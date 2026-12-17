@@ -6,25 +6,6 @@ Shows what to press next for Beast Mastery Turret ([toxickevinferm guide](https:
 
 Docs site (static, under `docs/`): enable **Settings → Pages → Deploy from a branch → `main` / `/docs`**.
 
-## Install
-
-1. Copy or junction the `Rotator` folder into:
-
-   `World of Warcraft\_forever_\Interface\AddOns\Rotator`
-
-   PowerShell junction (from this repo):
-
-   ```powershell
-   New-Item -ItemType Junction `
-     -Path "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\Rotator" `
-     -Target "C:\Users\shimo\OneDrive\Desktop\rotator\Rotator"
-   ```
-
-   If that fails, run the same command in an elevated PowerShell.
-
-2. Restart the client (new TOC files need a full restart, not `/reload`).
-3. On the character select screen, enable **Rotator** for your hunter.
-
 ## Cooldown Manager
 
 In combat the client hides aura and cooldown values. Rotator reads them from Blizzard's Cooldown Manager instead. A spell that is not on the list below falls back to the last cast Rotator saw.
