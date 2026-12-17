@@ -95,11 +95,6 @@
       <section class="section what" id="what" aria-labelledby="what-title">
         <div class="section-inner">
           <h2 id="what-title">Reading the HUD</h2>
-          <p class="section-lede">
-            Big icon is the press. The two beside it are what’s coming after.
-            Rapid Fire and Elune’s Light sit above — useful, but they never steal
-            the main slot.
-          </p>
           <ul class="signal-list">
             <li>
               <span class="swatch ready"
@@ -107,7 +102,7 @@
               /></span>
               <div>
                 <strong>Hit it</strong>
-                <p>Bright and ready. That’s your press.</p>
+                <p>Press the big one :)</p>
               </div>
             </li>
             <li>
@@ -116,7 +111,7 @@
               /></span>
               <div>
                 <strong>Not yet</strong>
-                <p>Dimmed while the cooldown’s still chewing.</p>
+                <p>Dim when it’s the next press but not available yet</p>
               </div>
             </li>
             <li>
@@ -126,8 +121,8 @@
               <div>
                 <strong>Almost</strong>
                 <p>
-                  Sting or Hawk is about to matter — let the last tick land
-                  first.
+                  Amber overlay when an ability is off CD but it’s not time to
+                  press it yet
                 </p>
               </div>
             </li>
@@ -137,7 +132,7 @@
               /></span>
               <div>
                 <strong>Range / mana</strong>
-                <p>Red when you’re too close or too far. Blue when you’re dry.</p>
+                <p>Red when you’re out of range, Blue when you’re OOM</p>
               </div>
             </li>
           </ul>
@@ -158,10 +153,8 @@
         <div class="section-inner">
           <h2 id="rotation-title">How it picks the next press</h2>
           <p class="section-lede">
-            If Marksmanship has the most points, you get the MM list. Anything
-            else — including Survival — runs BM Turret
-            (<code>turret-hawk</code>. Rapid Fire and Elune’s Light stay on the
-            top row so they don’t crowd the plan.
+            The rotation is auto detected based on your talent points. Currently
+            BM Turret and MM are supported.
           </p>
 
           <div class="prio-grid">
@@ -172,21 +165,21 @@
                   <img src="assets/trueshot-aura.png" alt="" width="64" height="64" />
                   <div>
                     <strong>Trueshot Aura</strong>
-                    <p>Put it up if it’s down</p>
+                    <p>If it’s missing</p>
                   </div>
                 </li>
                 <li>
                   <img src="assets/hunters-mark.png" alt="" width="64" height="64" />
                   <div>
                     <strong>Hunter’s Mark</strong>
-                    <p>Slap it on if the target’s clean</p>
+                    <p>If it’s missing.</p>
                   </div>
                 </li>
                 <li>
                   <img src="assets/serpent-sting.png" alt="" width="64" height="64" />
                   <div>
                     <strong>Serpent Sting</strong>
-                    <p>Refresh, but don’t clip the tick</p>
+                    <p>Refresh, but don’t clip the final tick.</p>
                   </div>
                 </li>
                 <li>
@@ -196,14 +189,19 @@
                   </span>
                   <div>
                     <strong>Hawk / Arcane</strong>
-                    <p>Same CD — Arcane when hawks are healthy</p>
+                    <p>
+                      Hawks unless their current duration is greater than the
+                      cooldown, then arcane shot.
+                    </p>
                   </div>
                 </li>
                 <li>
                   <img src="assets/aimed-shot.png" alt="" width="64" height="64" />
                   <div>
                     <strong>Aimed Shot</strong>
-                    <p>Only if it lands before Sting or Hawk</p>
+                    <p>
+                      If it won’t clip a serpent sting, hawk, or arcane shot.
+                    </p>
                   </div>
                 </li>
               </ol>
@@ -216,14 +214,14 @@
                   <img src="assets/hunters-mark.png" alt="" width="64" height="64" />
                   <div>
                     <strong>Hunter’s Mark</strong>
-                    <p>Same deal — mark the target</p>
+                    <p>If it’s missing.</p>
                   </div>
                 </li>
                 <li>
                   <img src="assets/serpent-sting.png" alt="" width="64" height="64" />
                   <div>
                     <strong>Serpent Sting</strong>
-                    <p>Keep it rolling without clipping</p>
+                    <p>Refresh, but don’t clip the final tick.</p>
                   </div>
                 </li>
                 <li>
@@ -237,14 +235,20 @@
                   <img src="assets/aimed-shot.png" alt="" width="64" height="64" />
                   <div>
                     <strong>Aimed Shot</strong>
-                    <p>Holds if Arcane comes back mid-cast</p>
+                    <p>
+                      If it won’t clip serpent sting refresh or Arcane Shot
+                      cooldown.
+                    </p>
                   </div>
                 </li>
                 <li>
                   <img src="assets/sniper-shot.png" alt="" width="64" height="64" />
                   <div>
                     <strong>Sniper Shot</strong>
-                    <p>When it finishes before Arcane and Aimed</p>
+                    <p>
+                      Filler if there’s room to cast it before other CDs come
+                      back.
+                    </p>
                   </div>
                 </li>
               </ol>
@@ -268,8 +272,8 @@
           <div class="feature-copy">
             <h2 id="highlight-title">Your bars light up too</h2>
             <p class="section-lede">
-              The next press gets a green rim right on your action bar — so you
-              can watch the mob, not the addon.
+              The next press gets a green border right on your action bar — so
+              you can watch the mob, not the addon.
             </p>
           </div>
           <div class="feature-visual" aria-hidden="true">
@@ -288,7 +292,7 @@
                 <img src="assets/summon-hawk.png" alt="" width="64" height="64" />
               </div>
             </div>
-            <p class="feature-caption">That green edge is the press</p>
+            <p class="feature-caption">That green border is the press</p>
           </div>
         </div>
       </section>
@@ -298,9 +302,9 @@
           <div class="feature-copy">
             <h2 id="tracking-title">Don’t forget tracking</h2>
             <p class="section-lede">
-              On Survival with Improved Tracking, Rotator nudges you toward the
-              Track spell that matches what you’re fighting — and only when you
-              aren’t already on it.
+              With points in the improved tracking talent, Rotator gives you an
+              indicator to remind you to swap your tracking. Only if you’re not
+              already tracking the right type.
             </p>
           </div>
           <div class="feature-visual" aria-hidden="true">
@@ -406,8 +410,8 @@
               <div>
                 <strong>Border colors</strong>
                 <p>
-                  Change the press and tracking rims so they don’t disappear into
-                  your bars.
+                  Change the press and tracking borders so they don’t disappear
+                  into your bars.
                 </p>
               </div>
             </li>
