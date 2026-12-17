@@ -22,9 +22,9 @@
     <header class="site-nav">
       <a class="nav-brand" href="#top">Rotator</a>
       <nav aria-label="Primary">
-        <a href="#install">Install</a>
+        <a href="#highlight">Bars</a>
         <a href="#cdm">Setup</a>
-        <a href="#commands">Commands</a>
+        <a href="#options">Options</a>
         <a
           href="https://toxickevinferm.github.io/hunter-guide/guide/?build=bm-turret"
           rel="noopener noreferrer"
@@ -49,7 +49,7 @@
             Marksmanship.
           </p>
           <div class="cta-row">
-            <a class="btn btn-primary" href="#install">Install</a>
+            <a class="btn btn-primary" href="#highlight">See the highlights</a>
             <a class="btn btn-ghost" href="#cdm">Cooldown Manager setup</a>
           </div>
         </div>
@@ -63,7 +63,7 @@
               </div>
               <div class="hud-icon size-sm dim" title="Elune’s Light">
                 <img src="assets/elunes-light.png" alt="" width="64" height="64" decoding="async" />
-                <span class="swipe" aria-hidden="true"></span>
+                <span class="swipe" aria-hidden="true"><span class="swipe-fill"></span></span>
               </div>
             </div>
             <div class="hud-row">
@@ -122,7 +122,10 @@
               /></span>
               <div>
                 <strong>Amber</strong>
-                <p>Coming soon — Serpent Sting or Summon Hawk early show. Don’t clip.</p>
+                <p>
+                  Sting or Hawk is almost due — wait out the last tick before you
+                  press.
+                </p>
               </div>
             </li>
             <li>
@@ -131,7 +134,7 @@
               /></span>
               <div>
                 <strong>Range</strong>
-                <p>Red wash OOR/deadzone. Blue wash OOM. Label when it matters.</p>
+                <p>Red wash for out of range or deadzone. Blue wash when you’re OOM.</p>
               </div>
             </li>
           </ul>
@@ -144,49 +147,27 @@
               loading="lazy"
               decoding="async"
             />
-            <figcaption>Live capture from Forever — same layout the hero mock uses.</figcaption>
           </figure>
-          <p class="aside">
-            Never casts, targets, or clicks. You still press every key.
+        </div>
+      </section>
+
+      <section class="section highlight" id="highlight" aria-labelledby="highlight-title">
+        <div class="section-inner">
+          <h2 id="highlight-title">Live action-bar highlight</h2>
+          <p class="section-lede">
+            The press lights up on your bars — a green rim on the button you should
+            hit now, so your eyes stay on the fight instead of the HUD alone.
           </p>
         </div>
       </section>
 
-      <section class="section install" id="install" aria-labelledby="install-title">
+      <section class="section tracking" id="tracking" aria-labelledby="tracking-title">
         <div class="section-inner">
-          <h2 id="install-title">Install</h2>
+          <h2 id="tracking-title">Improved Tracking cue</h2>
           <p class="section-lede">
-            Drop the addon folder into Forever’s AddOns path, restart once, then
-            enable it on your hunter.
-          </p>
-          <ol class="steps">
-            <li>
-              <span class="step-n">1</span>
-              <div>
-                <p>
-                  Copy the <code>Rotator</code> folder into
-                  <code class="path">World of Warcraft\_forever_\Interface\AddOns\Rotator</code>
-                </p>
-              </div>
-            </li>
-            <li>
-              <span class="step-n">2</span>
-              <div>
-                <p>Full client restart (new TOC files need more than <code>/reload</code>).</p>
-              </div>
-            </li>
-            <li>
-              <span class="step-n">3</span>
-              <div>
-                <p>On character select, enable <strong>Rotator</strong> for your hunter.</p>
-              </div>
-            </li>
-          </ol>
-          <p class="aside">
-            Source:
-            <a href="https://github.com/shimoshimoisshimo/rotator"
-              >github.com/shimoshimoisshimo/rotator</a
-            >
+            When Survival’s Improved Tracking is in play, Rotator shows the Track
+            spell that matches the target’s type — only if you aren’t already on it
+            — and can highlight that button on your bars too.
           </p>
         </div>
       </section>
@@ -256,55 +237,38 @@
             </div>
           </div>
 
-          <p class="aside">
-            Check with <code>/rotator cdm</code> and
-            <code>/rotator test</code>. Summon Hawk is tracked from casts and
-            totem slots — not Cooldown Manager.
-          </p>
         </div>
       </section>
 
-      <section class="section commands" id="commands" aria-labelledby="commands-title">
+      <section class="section options" id="options" aria-labelledby="options-title">
         <div class="section-inner">
-          <h2 id="commands-title">Commands</h2>
+          <h2 id="options-title">In-game options</h2>
           <p class="section-lede">
-            Slash <code>/rotator</code> or <code>/rot</code>. Most hunters only
-            need lock, scale, and the CDM checks.
+            Tune Rotator from inside Forever — flip features on or off, and set
+            the highlight border colors to match your UI.
           </p>
-          <dl class="cmd-list">
-            <div>
-              <dt><code>/rotator</code></dt>
-              <dd>Help</dd>
-            </div>
-            <div>
-              <dt><code>/rotator lock</code> · <code>unlock</code></dt>
-              <dd>Lock or drag the HUD</dd>
-            </div>
-            <div>
-              <dt><code>/rotator scale 50–200</code></dt>
-              <dd>HUD scale percent</dd>
-            </div>
-            <div>
-              <dt><code>/rotator reset</code></dt>
-              <dd>Default position, scale, lock</dd>
-            </div>
-            <div>
-              <dt><code>/rotator range</code></dt>
-              <dd>Auto Shot / deadzone / per-spell range</dd>
-            </div>
-            <div>
-              <dt><code>/rotator binds</code></dt>
-              <dd>Action-bar keybinds for tracked spells</dd>
-            </div>
-            <div>
-              <dt><code>/rotator cdm</code></dt>
-              <dd>Print Cooldown Manager tracked auras</dd>
-            </div>
-            <div>
-              <dt><code>/rotator test</code></dt>
-              <dd>Show Essential Cooldowns check bar</dd>
-            </div>
-          </dl>
+          <ul class="signal-list">
+            <li>
+              <span class="swatch tone-on" aria-hidden="true"></span>
+              <div>
+                <strong>Feature toggles</strong>
+                <p>
+                  Turn pieces on or off — HUD, bar highlight, tracking cue, and
+                  the rest — without digging through SavedVariables.
+                </p>
+              </div>
+            </li>
+            <li>
+              <span class="swatch tone-border" aria-hidden="true"></span>
+              <div>
+                <strong>Border colors</strong>
+                <p>
+                  Change the press and tracking border colors so the rim reads
+                  clearly on your bars and theme.
+                </p>
+              </div>
+            </li>
+          </ul>
         </div>
       </section>
 
