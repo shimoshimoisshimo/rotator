@@ -6,7 +6,7 @@
     <title>Rotator — Hunter Priority HUD for WoW Forever</title>
     <meta
       name="description"
-      content="Live priority HUD for World of Warcraft: Forever hunters. Beast Mastery Turret and Marksmanship."
+      content="A priority HUD for WoW Forever hunters. Beast Mastery Turret and Marksmanship, based on WoWSims."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -46,12 +46,12 @@
           <p class="brand" id="hero-brand">Rotator</p>
           <h1>The best rotations based on WoWSims</h1>
           <p class="lede">
-            Live priority HUD for WoW Forever hunters — Beast Mastery Turret and
-            Marksmanship.
+            Shows Forever hunters what to press next — BM Turret and
+            Marksmanship. You still hit every key.
           </p>
           <div class="cta-row">
-            <a class="btn btn-primary" href="#rotation">See the rotation</a>
-            <a class="btn btn-ghost" href="#cdm">Cooldown Manager setup</a>
+            <a class="btn btn-primary" href="#rotation">See how it prioritizes</a>
+            <a class="btn btn-ghost" href="#cdm">Set up Cooldown Manager</a>
           </div>
         </div>
 
@@ -86,7 +86,7 @@
             </div>
             <p class="hud-range" aria-hidden="true">DEADZONE</p>
             <figcaption class="hud-caption">
-              Hunter’s Mark now · Aimed Shot and Summon Hawk next · Rapid Fire up top
+              Mark up next — Aimed and Hawk lined up after — Rapid Fire hanging out on top
             </figcaption>
           </figure>
         </div>
@@ -94,10 +94,11 @@
 
       <section class="section what" id="what" aria-labelledby="what-title">
         <div class="section-inner">
-          <h2 id="what-title">What it shows</h2>
+          <h2 id="what-title">Reading the HUD</h2>
           <p class="section-lede">
-            One main icon, two queue icons, and a cooldown row. Ready spells are
-            clear; waits stay dim; amber means wait for the last tick.
+            Big icon is the press. The two beside it are what’s coming after.
+            Rapid Fire and Elune’s Light sit above — useful, but they never steal
+            the main slot.
           </p>
           <ul class="signal-list">
             <li>
@@ -105,8 +106,8 @@
                 ><img src="assets/hunters-mark.png" alt="" width="64" height="64"
               /></span>
               <div>
-                <strong>Press now</strong>
-                <p>Full color — Hunter’s Mark, Aimed Shot, and the rest when ready.</p>
+                <strong>Hit it</strong>
+                <p>Bright and ready. That’s your press.</p>
               </div>
             </li>
             <li>
@@ -114,8 +115,8 @@
                 ><img src="assets/rapid-fire.png" alt="" width="64" height="64"
               /></span>
               <div>
-                <strong>Wait</strong>
-                <p>Dimmed with cooldown swipe until the window opens.</p>
+                <strong>Not yet</strong>
+                <p>Dimmed while the cooldown’s still chewing.</p>
               </div>
             </li>
             <li>
@@ -123,10 +124,10 @@
                 ><img src="assets/summon-hawk.png" alt="" width="64" height="64"
               /></span>
               <div>
-                <strong>Amber</strong>
+                <strong>Almost</strong>
                 <p>
-                  Sting or Hawk is almost due — wait out the last tick before you
-                  press.
+                  Sting or Hawk is about to matter — let the last tick land
+                  first.
                 </p>
               </div>
             </li>
@@ -135,15 +136,15 @@
                 ><img src="assets/arcane-shot.png" alt="" width="64" height="64"
               /></span>
               <div>
-                <strong>Range</strong>
-                <p>Red wash for out of range or deadzone. Blue wash when you’re OOM.</p>
+                <strong>Range / mana</strong>
+                <p>Red when you’re too close or too far. Blue when you’re dry.</p>
               </div>
             </li>
           </ul>
           <figure class="hud-photo">
             <img
               src="assets/hud-example.png"
-              alt="Rotator HUD in Forever: Rapid Fire and Elune’s Light above, Hunter’s Mark as the main press, Aimed Shot and Summon Hawk in the queue"
+              alt="Rotator HUD in Forever with Hunter’s Mark as the next press"
               width="460"
               height="372"
               loading="lazy"
@@ -155,12 +156,12 @@
 
       <section class="section rotation" id="rotation" aria-labelledby="rotation-title">
         <div class="section-inner">
-          <h2 id="rotation-title">Rotation logic</h2>
+          <h2 id="rotation-title">How it picks the next press</h2>
           <p class="section-lede">
-            Marksmanship when that tree has the most points. Every other spread —
-            including Survival — uses Beast Mastery Turret
-            <code>turret-hawk</code>. Rapid Fire and Elune’s Light stay on the
-            cooldown row; they never take the main icon.
+            If Marksmanship has the most points, you get the MM list. Anything
+            else — including Survival — runs BM Turret
+            (<code>turret-hawk</code>. Rapid Fire and Elune’s Light stay on the
+            top row so they don’t crowd the plan.
           </p>
 
           <div class="prio-grid">
@@ -171,21 +172,21 @@
                   <img src="assets/trueshot-aura.png" alt="" width="64" height="64" />
                   <div>
                     <strong>Trueshot Aura</strong>
-                    <p>If known &amp; down</p>
+                    <p>Put it up if it’s down</p>
                   </div>
                 </li>
                 <li>
                   <img src="assets/hunters-mark.png" alt="" width="64" height="64" />
                   <div>
                     <strong>Hunter’s Mark</strong>
-                    <p>If missing on target</p>
+                    <p>Slap it on if the target’s clean</p>
                   </div>
                 </li>
                 <li>
                   <img src="assets/serpent-sting.png" alt="" width="64" height="64" />
                   <div>
                     <strong>Serpent Sting</strong>
-                    <p>Keep up, don’t clip</p>
+                    <p>Refresh, but don’t clip the tick</p>
                   </div>
                 </li>
                 <li>
@@ -195,14 +196,14 @@
                   </span>
                   <div>
                     <strong>Hawk / Arcane</strong>
-                    <p>Shared CD · Hawk when ≤6s</p>
+                    <p>Same CD — Arcane when hawks are healthy</p>
                   </div>
                 </li>
                 <li>
                   <img src="assets/aimed-shot.png" alt="" width="64" height="64" />
                   <div>
                     <strong>Aimed Shot</strong>
-                    <p>If cast beats Sting/Hawk</p>
+                    <p>Only if it lands before Sting or Hawk</p>
                   </div>
                 </li>
               </ol>
@@ -215,35 +216,35 @@
                   <img src="assets/hunters-mark.png" alt="" width="64" height="64" />
                   <div>
                     <strong>Hunter’s Mark</strong>
-                    <p>If missing on target</p>
+                    <p>Same deal — mark the target</p>
                   </div>
                 </li>
                 <li>
                   <img src="assets/serpent-sting.png" alt="" width="64" height="64" />
                   <div>
                     <strong>Serpent Sting</strong>
-                    <p>Keep up, don’t clip</p>
+                    <p>Keep it rolling without clipping</p>
                   </div>
                 </li>
                 <li>
                   <img src="assets/arcane-shot.png" alt="" width="64" height="64" />
                   <div>
                     <strong>Arcane Shot</strong>
-                    <p>On cooldown</p>
+                    <p>Whenever it’s ready</p>
                   </div>
                 </li>
                 <li>
                   <img src="assets/aimed-shot.png" alt="" width="64" height="64" />
                   <div>
                     <strong>Aimed Shot</strong>
-                    <p>Yields to Arcane · shares Multi CD</p>
+                    <p>Holds if Arcane comes back mid-cast</p>
                   </div>
                 </li>
                 <li>
                   <img src="assets/sniper-shot.png" alt="" width="64" height="64" />
                   <div>
                     <strong>Sniper Shot</strong>
-                    <p>If cast beats Arcane/Aimed</p>
+                    <p>When it finishes before Arcane and Aimed</p>
                   </div>
                 </li>
               </ol>
@@ -251,13 +252,13 @@
           </div>
 
           <p class="aside">
-            Built around the
+            Priority comes from the
             <a
               href="https://toxickevinferm.github.io/hunter-guide/guide/?build=bm-turret"
               rel="noopener noreferrer"
               >toxickevinferm BM turret guide</a
             >
-            and WoWSims-backed priority.
+            and WoWSims.
           </p>
         </div>
       </section>
@@ -265,10 +266,10 @@
       <section class="section highlight" id="highlight" aria-labelledby="highlight-title">
         <div class="section-inner feature-row">
           <div class="feature-copy">
-            <h2 id="highlight-title">Live action-bar highlight</h2>
+            <h2 id="highlight-title">Your bars light up too</h2>
             <p class="section-lede">
-              The press lights up on your bars — a green rim on the button you should
-              hit now, so your eyes stay on the fight instead of the HUD alone.
+              The next press gets a green rim right on your action bar — so you
+              can watch the mob, not the addon.
             </p>
           </div>
           <div class="feature-visual" aria-hidden="true">
@@ -287,7 +288,7 @@
                 <img src="assets/summon-hawk.png" alt="" width="64" height="64" />
               </div>
             </div>
-            <p class="feature-caption">Press rim on the bar button</p>
+            <p class="feature-caption">That green edge is the press</p>
           </div>
         </div>
       </section>
@@ -295,11 +296,11 @@
       <section class="section tracking" id="tracking" aria-labelledby="tracking-title">
         <div class="section-inner feature-row feature-row-flip">
           <div class="feature-copy">
-            <h2 id="tracking-title">Improved Tracking cue</h2>
+            <h2 id="tracking-title">Don’t forget tracking</h2>
             <p class="section-lede">
-              When Survival’s Improved Tracking is in play, Rotator shows the Track
-              spell that matches the target’s type — only if you aren’t already on it
-              — and can highlight that button on your bars too.
+              On Survival with Improved Tracking, Rotator nudges you toward the
+              Track spell that matches what you’re fighting — and only when you
+              aren’t already on it.
             </p>
           </div>
           <div class="feature-visual" aria-hidden="true">
@@ -308,9 +309,9 @@
                 <img src="assets/track-beasts.png" alt="" width="64" height="64" />
                 <span class="track-glow"></span>
               </div>
-              <p class="track-label">Switch tracking for this target</p>
+              <p class="track-label">Wrong tracking for this mob</p>
             </div>
-            <p class="feature-caption">Cue only when the type doesn’t match</p>
+            <p class="feature-caption">Quiet when you’re already matched</p>
           </div>
         </div>
       </section>
@@ -319,39 +320,39 @@
         <div class="section-inner">
           <h2 id="cdm-title">Cooldown Manager</h2>
           <p class="section-lede">
-            In combat the client hides aura and cooldown values. Rotator reads
-            them from Blizzard’s Cooldown Manager instead.
+            Forever hides auras and cooldowns in combat. Rotator peeks at
+            Blizzard’s Cooldown Manager instead — so you need that set up once.
           </p>
 
           <ol class="steps compact">
             <li>
               <span class="step-n">1</span>
               <p>
-                Esc → Options → Gameplay → Gameplay Enhancements → enable
+                Esc → Options → Gameplay → Gameplay Enhancements, then turn on
                 <strong>Cooldown Manager</strong>.
               </p>
             </li>
             <li>
               <span class="step-n">2</span>
               <p>
-                Open <strong>Advanced Cooldown Settings</strong>. Add each spell
-                below (any rank). Save the loadout.
+                Open <strong>Advanced Cooldown Settings</strong>, add the spells
+                below (any rank is fine), and save the loadout.
               </p>
             </li>
             <li>
               <span class="step-n">3</span>
               <p>
-                Spells tab → <strong>Essential Cooldowns</strong>. Buffs tab →
-                <strong>Tracked Bars</strong> (or Tracked Buffs). Utility
-                Cooldowns is not read.
+                Cooldown spells go on <strong>Essential Cooldowns</strong>.
+                Auras go on <strong>Tracked Bars</strong> (or Tracked Buffs).
+                Skip Utility Cooldowns — Rotator doesn’t look there.
               </p>
             </li>
             <li>
               <span class="step-n">4</span>
               <p>
-                Edit Mode: leave Cooldown Manager, Tracked Bars/Buffs, and
-                Essential Cooldowns enabled. Alpha 0 is fine; hiding a frame
-                stops Rotator from reading it.
+                In Edit Mode, leave Cooldown Manager, Tracked Bars/Buffs, and
+                Essential Cooldowns checked. Alpha 0 is fine if you want them
+                invisible — just don’t hide the frames entirely.
               </p>
             </li>
           </ol>
@@ -362,7 +363,7 @@
               <ul class="spell-list">
                 <li>Hunter’s Mark</li>
                 <li>Serpent Sting</li>
-                <li>Rapid Fire <em>(buff)</em></li>
+                <li>Rapid Fire <em>(the buff)</em></li>
                 <li>Aspect of the Hawk</li>
                 <li>Trueshot Aura</li>
               </ul>
@@ -372,32 +373,31 @@
               <ul class="spell-list">
                 <li>Arcane Shot</li>
                 <li>Aimed Shot</li>
-                <li>Multi-Shot <em>(shared CD)</em></li>
-                <li>Sniper Shot <em>(MM)</em></li>
-                <li>Rapid Fire <em>(cooldown)</em></li>
+                <li>Multi-Shot <em>(shares Aimed’s CD)</em></li>
+                <li>Sniper Shot <em>(MM only)</em></li>
+                <li>Rapid Fire <em>(the cooldown)</em></li>
                 <li>Elune’s Light <em>(night elf)</em></li>
               </ul>
             </div>
           </div>
-
         </div>
       </section>
 
       <section class="section options" id="options" aria-labelledby="options-title">
         <div class="section-inner">
-          <h2 id="options-title">In-game options</h2>
+          <h2 id="options-title">Tweak it in-game</h2>
           <p class="section-lede">
-            Tune Rotator from inside Forever — flip features on or off, and set
-            the highlight border colors to match your UI.
+            Flip what you want on or off, and paint the highlight borders so they
+            fit your UI.
           </p>
           <ul class="signal-list">
             <li>
               <span class="swatch tone-on" aria-hidden="true"></span>
               <div>
-                <strong>Feature toggles</strong>
+                <strong>Turn pieces off</strong>
                 <p>
-                  Turn pieces on or off — HUD, bar highlight, tracking cue, and
-                  the rest — without digging through SavedVariables.
+                  HUD, bar glow, tracking nudge — keep what helps, ditch the
+                  rest.
                 </p>
               </div>
             </li>
@@ -406,22 +406,20 @@
               <div>
                 <strong>Border colors</strong>
                 <p>
-                  Change the press and tracking border colors so the rim reads
-                  clearly on your bars and theme.
+                  Change the press and tracking rims so they don’t disappear into
+                  your bars.
                 </p>
               </div>
             </li>
           </ul>
         </div>
       </section>
-
-            
     </main>
 
     <footer class="site-footer">
       <p>
-        Rotator — personal use with WoW Forever.
-        <a href="https://github.com/shimoshimoisshimo/rotator">Source on GitHub</a>
+        Rotator — made for Forever hunters.
+        <a href="https://github.com/shimoshimoisshimo/rotator">Grab it on GitHub</a>
       </p>
     </footer>
 
