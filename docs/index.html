@@ -54,38 +54,67 @@
           </div>
         </div>
 
-        <div class="hero-visual" aria-hidden="true">
-          <div class="hud-mock" id="hud-mock">
+        <div class="hero-visual">
+          <figure class="hud-mock" id="hud-mock">
             <div class="hud-cds">
-              <div class="hud-icon size-sm ready" data-spell="rf" title="Rapid Fire">
-                <span class="icon-face rf"></span>
-                <span class="hk">F</span>
+              <div class="hud-icon size-sm ready" title="Rapid Fire">
+                <img
+                  src="assets/hud-cd-rapid.png"
+                  alt=""
+                  width="64"
+                  height="64"
+                  decoding="async"
+                />
               </div>
-              <div class="hud-icon size-sm dim" data-spell="elune" title="Elune's Light">
-                <span class="icon-face elune"></span>
-                <span class="hk">R</span>
-                <span class="swipe"></span>
+              <div class="hud-icon size-sm dim" title="Elune’s Light">
+                <img
+                  src="assets/hud-cd-elune.png"
+                  alt=""
+                  width="64"
+                  height="64"
+                  decoding="async"
+                />
+                <span class="swipe" aria-hidden="true"></span>
               </div>
             </div>
             <div class="hud-row">
-              <div class="hud-icon size-lg ready pulse" data-spell="aimed" title="Aimed Shot">
-                <span class="icon-face aimed"></span>
-                <span class="hk">2</span>
-                <span class="press-ring"></span>
+              <div class="hud-icon size-lg ready pulse" title="Hunter’s Mark">
+                <img
+                  src="assets/hud-main-mark.png"
+                  alt=""
+                  width="128"
+                  height="128"
+                  decoding="async"
+                />
+                <span class="press-ring" aria-hidden="true"></span>
               </div>
-              <div class="hud-icon size-md queue" data-spell="sting" title="Serpent Sting">
-                <span class="icon-face sting"></span>
-                <span class="hk">3</span>
-                <span class="amber-wash"></span>
-                <span class="rem">1.4</span>
+              <div class="hud-icon size-md queue" title="Aimed Shot">
+                <img
+                  src="assets/hud-queue-aimed.png"
+                  alt=""
+                  width="64"
+                  height="64"
+                  decoding="async"
+                />
               </div>
-              <div class="hud-icon size-md queue" data-spell="hawk" title="Summon Hawk">
-                <span class="icon-face hawk"></span>
-                <span class="hk">4</span>
+              <div class="hud-icon size-md queue amber" title="Summon Hawk">
+                <img
+                  src="assets/hud-queue-hawk.png"
+                  alt=""
+                  width="64"
+                  height="64"
+                  decoding="async"
+                />
+                <span class="amber-wash" aria-hidden="true"></span>
+                <span class="rem" aria-hidden="true">1.4</span>
               </div>
             </div>
-            <p class="hud-range">DEADZONE</p>
-          </div>
+            <p class="hud-range" aria-hidden="true">DEADZONE</p>
+            <figcaption class="hud-caption">
+              In-game HUD — Hunter’s Mark now, Aimed Shot and Summon Hawk next,
+              Rapid Fire on the cooldown row
+            </figcaption>
+          </figure>
         </div>
       </section>
 
@@ -98,34 +127,53 @@
           </p>
           <ul class="signal-list">
             <li>
-              <span class="swatch ready"></span>
+              <span class="swatch ready"
+                ><img src="assets/hunters-mark.png" alt="" width="64" height="64"
+              /></span>
               <div>
                 <strong>Press now</strong>
-                <p>Full color. Optional green ring on your action bar.</p>
+                <p>Full color — Hunter’s Mark, Aimed Shot, and the rest when ready.</p>
               </div>
             </li>
             <li>
-              <span class="swatch wait"></span>
+              <span class="swatch wait"
+                ><img src="assets/rapid-fire.png" alt="" width="64" height="64"
+              /></span>
               <div>
                 <strong>Wait</strong>
                 <p>Dimmed with cooldown swipe until the window opens.</p>
               </div>
             </li>
             <li>
-              <span class="swatch amber"></span>
+              <span class="swatch amber"
+                ><img src="assets/summon-hawk.png" alt="" width="64" height="64"
+              /></span>
               <div>
                 <strong>Amber</strong>
-                <p>Coming soon — Sting or Hawk early show. Don’t clip.</p>
+                <p>Coming soon — Serpent Sting or Summon Hawk early show. Don’t clip.</p>
               </div>
             </li>
             <li>
-              <span class="swatch oor"></span>
+              <span class="swatch oor"
+                ><img src="assets/arcane-shot.png" alt="" width="64" height="64"
+              /></span>
               <div>
                 <strong>Range</strong>
                 <p>Red wash OOR/deadzone. Blue wash OOM. Label when it matters.</p>
               </div>
             </li>
           </ul>
+          <figure class="hud-photo">
+            <img
+              src="assets/hud-example.png"
+              alt="Rotator HUD in Forever: Rapid Fire and Elune’s Light above, Hunter’s Mark as the main press, Aimed Shot and Summon Hawk in the queue"
+              width="460"
+              height="372"
+              loading="lazy"
+              decoding="async"
+            />
+            <figcaption>Live capture from Forever — same layout the hero mock uses.</figcaption>
+          </figure>
           <p class="aside">
             Never casts, targets, or clicks. You still press every key.
           </p>
