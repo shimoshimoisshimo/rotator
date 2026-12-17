@@ -22,6 +22,7 @@
     <header class="site-nav">
       <a class="nav-brand" href="#top">Rotator</a>
       <nav aria-label="Primary">
+        <a href="#rotation">Rotation</a>
         <a href="#highlight">Bars</a>
         <a href="#cdm">Setup</a>
         <a href="#options">Options</a>
@@ -272,21 +273,124 @@
         </div>
       </section>
 
-      <section class="section specs" id="specs" aria-labelledby="specs-title">
+            <section class="section rotation" id="rotation" aria-labelledby="rotation-title">
         <div class="section-inner">
-          <h2 id="specs-title">Built for the turret and the marksman</h2>
+          <h2 id="rotation-title">Rotation logic</h2>
           <p class="section-lede">
             Marksmanship when that tree has the most points. Every other spread —
-            including Survival — uses Beast Mastery Turret priority
-            (<code>turret-hawk</code>.
+            including Survival — uses Beast Mastery Turret
+            <code>turret-hawk</code>. Rapid Fire and Elune’s Light stay on the
+            cooldown row; they never take the main icon.
           </p>
-          <p>
+
+          <div class="prio-grid">
+            <div class="prio-col">
+              <h3>Beast Mastery</h3>
+              <ol class="prio-list">
+                <li>
+                  <img src="assets/trueshot-aura.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Trueshot Aura</strong>
+                    <p>If you know it and it’s down.</p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/hunters-mark.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Hunter’s Mark</strong>
+                    <p>If it isn’t on the current target.</p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/serpent-sting.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Serpent Sting</strong>
+                    <p>Keep it up — amber in the last ticks so you don’t clip.</p>
+                  </div>
+                </li>
+                <li>
+                  <span class="prio-pair">
+                    <img src="assets/summon-hawk.png" alt="" width="64" height="64" />
+                    <img src="assets/arcane-shot.png" alt="" width="64" height="64" />
+                  </span>
+                  <div>
+                    <strong>Summon Hawk / Arcane Shot</strong>
+                    <p>
+                      Shared cooldown. Arcane while both hawks have more than 6s
+                      left. Inside that window Hawk goes amber early, then becomes
+                      the press in the last second. A missing hawk is press now.
+                    </p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/aimed-shot.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Aimed Shot</strong>
+                    <p>
+                      When the cast finishes before the next Sting and Hawk.
+                      Rapid Fire’s shorter cast counts.
+                    </p>
+                  </div>
+                </li>
+              </ol>
+            </div>
+
+            <div class="prio-col">
+              <h3>Marksmanship</h3>
+              <ol class="prio-list">
+                <li>
+                  <img src="assets/hunters-mark.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Hunter’s Mark</strong>
+                    <p>If it isn’t on the current target.</p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/serpent-sting.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Serpent Sting</strong>
+                    <p>Keep it up — same amber rule as BM.</p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/arcane-shot.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Arcane Shot</strong>
+                    <p>On cooldown.</p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/aimed-shot.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Aimed Shot</strong>
+                    <p>
+                      Waits if Arcane would be ready before the cast ends. Shares
+                      a cooldown with Multi-Shot.
+                    </p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/sniper-shot.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Sniper Shot</strong>
+                    <p>
+                      When the cast finishes before Arcane and Aimed are up.
+                      Rapid Fire’s shorter cast counts.
+                    </p>
+                  </div>
+                </li>
+              </ol>
+            </div>
+          </div>
+
+          <p class="aside">
+            Built around the
             <a
-              class="btn btn-primary"
               href="https://toxickevinferm.github.io/hunter-guide/guide/?build=bm-turret"
               rel="noopener noreferrer"
-              >Open toxickevinferm BM guide</a
+              >toxickevinferm BM turret guide</a
             >
+            and WoWSims-backed priority.
           </p>
         </div>
       </section>

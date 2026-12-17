@@ -764,8 +764,93 @@ pre code {
   color: var(--muted);
 }
 
-.specs .section-lede {
-  margin-bottom: 1.25rem;
+.prio-grid {
+  display: grid;
+  gap: 2.5rem;
+  margin-top: 0.5rem;
+}
+
+@media (min-width: 800px) {
+  .prio-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 2.5rem 3rem;
+  }
+}
+
+.prio-col h3 {
+  margin: 0 0 1rem;
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--cream);
+}
+
+.prio-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  counter-reset: prio;
+  display: grid;
+  gap: 1rem;
+}
+
+.prio-list li {
+  display: grid;
+  grid-template-columns: 1.35rem auto 1fr;
+  gap: 0.75rem;
+  align-items: start;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--line);
+  counter-increment: prio;
+}
+
+.prio-list li::before {
+  content: counter(prio);
+  width: 1.35rem;
+  height: 1.35rem;
+  margin-top: 0.55rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--bg-deep);
+  background: var(--amber);
+  border-radius: 0.2rem;
+  line-height: 1;
+}
+
+.prio-list img {
+  display: block;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.2rem;
+  margin-top: 0.15rem;
+}
+
+.prio-pair {
+  display: flex;
+  gap: 0.35rem;
+  margin-top: 0.15rem;
+}
+
+.prio-pair img {
+  margin-top: 0;
+}
+
+.prio-list strong {
+  display: block;
+  margin-bottom: 0.15rem;
+  font-weight: 600;
+}
+
+.prio-list p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.92rem;
 }
 
 .site-footer {
