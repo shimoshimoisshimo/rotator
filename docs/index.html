@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Rotator — Hunter Priority HUD for WoW Forever</title>
+    <meta
+      name="description"
+      content="Live priority HUD for World of Warcraft: Forever hunters. Beast Mastery Turret and Marksmanship. Display only — never casts for you."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600&family=Teko:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="site-nav">
+      <a class="nav-brand" href="#top">Rotator</a>
+      <nav aria-label="Primary">
+        <a href="#install">Install</a>
+        <a href="#cdm">Setup</a>
+        <a href="#commands">Commands</a>
+        <a
+          href="https://toxickevinferm.github.io/hunter-guide/guide/?build=bm-turret"
+          rel="noopener noreferrer"
+          >BM Guide</a
+        >
+      </nav>
+    </header>
+
+    <main id="main">
+      <section class="hero" id="top" aria-labelledby="hero-brand">
+        <div class="hero-atmosphere" aria-hidden="true">
+          <div class="hero-grid"></div>
+          <div class="hero-glow"></div>
+          <div class="hero-ring"></div>
+        </div>
+
+        <div class="hero-copy">
+          <p class="brand" id="hero-brand">Rotator</p>
+          <h1>Know the next press. Keep your hands on the keys.</h1>
+          <p class="lede">
+            Live priority HUD for WoW Forever hunters — Beast Mastery Turret and
+            Marksmanship. Display only.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="#install">Install</a>
+            <a class="btn btn-ghost" href="#cdm">Cooldown Manager setup</a>
+          </div>
+        </div>
+
+        <div class="hero-visual" aria-hidden="true">
+          <div class="hud-mock" id="hud-mock">
+            <div class="hud-cds">
+              <div class="hud-icon size-sm ready" data-spell="rf" title="Rapid Fire">
+                <span class="icon-face rf"></span>
+                <span class="hk">F</span>
+              </div>
+              <div class="hud-icon size-sm dim" data-spell="elune" title="Elune's Light">
+                <span class="icon-face elune"></span>
+                <span class="hk">R</span>
+                <span class="swipe"></span>
+              </div>
+            </div>
+            <div class="hud-row">
+              <div class="hud-icon size-lg ready pulse" data-spell="aimed" title="Aimed Shot">
+                <span class="icon-face aimed"></span>
+                <span class="hk">2</span>
+                <span class="press-ring"></span>
+              </div>
+              <div class="hud-icon size-md queue" data-spell="sting" title="Serpent Sting">
+                <span class="icon-face sting"></span>
+                <span class="hk">3</span>
+                <span class="amber-wash"></span>
+                <span class="rem">1.4</span>
+              </div>
+              <div class="hud-icon size-md queue" data-spell="hawk" title="Summon Hawk">
+                <span class="icon-face hawk"></span>
+                <span class="hk">4</span>
+              </div>
+            </div>
+            <p class="hud-range">DEADZONE</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section what" id="what" aria-labelledby="what-title">
+        <div class="section-inner">
+          <h2 id="what-title">What it shows</h2>
+          <p class="section-lede">
+            One main icon, two queue icons, and a cooldown row. Ready spells are
+            clear; waits stay dim; amber means wait for the last tick.
+          </p>
+          <ul class="signal-list">
+            <li>
+              <span class="swatch ready"></span>
+              <div>
+                <strong>Press now</strong>
+                <p>Full color. Optional green ring on your action bar.</p>
+              </div>
+            </li>
+            <li>
+              <span class="swatch wait"></span>
+              <div>
+                <strong>Wait</strong>
+                <p>Dimmed with cooldown swipe until the window opens.</p>
+              </div>
+            </li>
+            <li>
+              <span class="swatch amber"></span>
+              <div>
+                <strong>Amber</strong>
+                <p>Coming soon — Sting or Hawk early show. Don’t clip.</p>
+              </div>
+            </li>
+            <li>
+              <span class="swatch oor"></span>
+              <div>
+                <strong>Range</strong>
+                <p>Red wash OOR/deadzone. Blue wash OOM. Label when it matters.</p>
+              </div>
+            </li>
+          </ul>
+          <p class="aside">
+            Never casts, targets, or clicks. You still press every key.
+          </p>
+        </div>
+      </section>
+
+      <section class="section install" id="install" aria-labelledby="install-title">
+        <div class="section-inner">
+          <h2 id="install-title">Install</h2>
+          <p class="section-lede">
+            Drop the addon folder into Forever’s AddOns path, restart once, then
+            enable it on your hunter.
+          </p>
+          <ol class="steps">
+            <li>
+              <span class="step-n">1</span>
+              <div>
+                <p>
+                  Copy or junction the <code>Rotator</code> folder into
+                  Forever’s AddOns path:
+                  <code class="path">…\_forever_\Interface\AddOns\Rotator</code>
+                </p>
+                <pre><code>New-Item -ItemType Junction `
+  -Path "...\_forever_\Interface\AddOns\Rotator" `
+  -Target "C:\path\to\rotator\Rotator"</code></pre>
+              </div>
+            </li>
+            <li>
+              <span class="step-n">2</span>
+              <div>
+                <p>Full client restart (new TOC files need more than <code>/reload</code>).</p>
+              </div>
+            </li>
+            <li>
+              <span class="step-n">3</span>
+              <div>
+                <p>On character select, enable <strong>Rotator</strong> for your hunter.</p>
+              </div>
+            </li>
+          </ol>
+          <p class="aside">
+            Source:
+            <a href="https://github.com/shimoshimoisshimo/rotator"
+              >github.com/shimoshimoisshimo/rotator</a
+            >
+          </p>
+        </div>
+      </section>
+
+      <section class="section cdm" id="cdm" aria-labelledby="cdm-title">
+        <div class="section-inner">
+          <h2 id="cdm-title">Cooldown Manager</h2>
+          <p class="section-lede">
+            In combat the client hides aura and cooldown values. Rotator reads
+            them from Blizzard’s Cooldown Manager instead.
+          </p>
+
+          <ol class="steps compact">
+            <li>
+              <span class="step-n">1</span>
+              <p>
+                Esc → Options → Gameplay → Gameplay Enhancements → enable
+                <strong>Cooldown Manager</strong>.
+              </p>
+            </li>
+            <li>
+              <span class="step-n">2</span>
+              <p>
+                Open <strong>Advanced Cooldown Settings</strong>. Add each spell
+                below (any rank). Save the loadout.
+              </p>
+            </li>
+            <li>
+              <span class="step-n">3</span>
+              <p>
+                Spells tab → <strong>Essential Cooldowns</strong>. Buffs tab →
+                <strong>Tracked Bars</strong> (or Tracked Buffs). Utility
+                Cooldowns is not read.
+              </p>
+            </li>
+            <li>
+              <span class="step-n">4</span>
+              <p>
+                Edit Mode: leave Cooldown Manager, Tracked Bars/Buffs, and
+                Essential Cooldowns enabled. Alpha 0 is fine; hiding a frame
+                stops Rotator from reading it.
+              </p>
+            </li>
+          </ol>
+
+          <div class="cdm-grid">
+            <div>
+              <h3>Tracked Bars</h3>
+              <ul class="spell-list">
+                <li>Hunter’s Mark</li>
+                <li>Serpent Sting</li>
+                <li>Rapid Fire <em>(buff)</em></li>
+                <li>Aspect of the Hawk</li>
+                <li>Trueshot Aura</li>
+              </ul>
+            </div>
+            <div>
+              <h3>Essential Cooldowns</h3>
+              <ul class="spell-list">
+                <li>Arcane Shot</li>
+                <li>Aimed Shot</li>
+                <li>Multi-Shot <em>(shared CD)</em></li>
+                <li>Sniper Shot <em>(MM)</em></li>
+                <li>Rapid Fire <em>(cooldown)</em></li>
+                <li>Elune’s Light <em>(night elf)</em></li>
+              </ul>
+            </div>
+          </div>
+
+          <p class="aside">
+            Check with <code>/rotator cdm</code> and
+            <code>/rotator test</code>. Summon Hawk is tracked from casts and
+            totem slots — not Cooldown Manager.
+          </p>
+        </div>
+      </section>
+
+      <section class="section commands" id="commands" aria-labelledby="commands-title">
+        <div class="section-inner">
+          <h2 id="commands-title">Commands</h2>
+          <p class="section-lede">
+            Slash <code>/rotator</code> or <code>/rot</code>. Most hunters only
+            need lock, scale, and the CDM checks.
+          </p>
+          <dl class="cmd-list">
+            <div>
+              <dt><code>/rotator</code></dt>
+              <dd>Help</dd>
+            </div>
+            <div>
+              <dt><code>/rotator lock</code> · <code>unlock</code></dt>
+              <dd>Lock or drag the HUD</dd>
+            </div>
+            <div>
+              <dt><code>/rotator scale 50–200</code></dt>
+              <dd>HUD scale percent</dd>
+            </div>
+            <div>
+              <dt><code>/rotator reset</code></dt>
+              <dd>Default position, scale, lock</dd>
+            </div>
+            <div>
+              <dt><code>/rotator probe</code></dt>
+              <dd>Record client readability to SavedVariables</dd>
+            </div>
+            <div>
+              <dt><code>/rotator range</code></dt>
+              <dd>Auto Shot / deadzone / per-spell range</dd>
+            </div>
+            <div>
+              <dt><code>/rotator binds</code></dt>
+              <dd>Action-bar keybinds for tracked spells</dd>
+            </div>
+            <div>
+              <dt><code>/rotator cdm</code></dt>
+              <dd>Print Cooldown Manager tracked auras</dd>
+            </div>
+            <div>
+              <dt><code>/rotator test</code></dt>
+              <dd>Show Essential Cooldowns check bar</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="section specs" id="specs" aria-labelledby="specs-title">
+        <div class="section-inner">
+          <h2 id="specs-title">Built for the turret and the marksman</h2>
+          <p class="section-lede">
+            Marksmanship when that tree has the most points. Every other spread —
+            including Survival — uses Beast Mastery Turret priority
+            (<code>turret-hawk</code>.
+          </p>
+          <p>
+            <a
+              class="btn btn-primary"
+              href="https://toxickevinferm.github.io/hunter-guide/guide/?build=bm-turret"
+              rel="noopener noreferrer"
+              >Open toxickevinferm BM guide</a
+            >
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <p>
+        Rotator — personal use with WoW Forever.
+        <a href="https://github.com/shimoshimoisshimo/rotator">Source on GitHub</a>
+      </p>
+    </footer>
+
+    <script src="script.js" defer></script>
+  </body>
+</html>

@@ -4,6 +4,8 @@ Live priority HUD for **World of Warcraft: Forever** hunters.
 
 Shows what to press next for Beast Mastery Turret ([toxickevinferm guide](https://toxickevinferm.github.io/hunter-guide/guide/?build=bm-turret), `turret-hawk`) and for Marksmanship. Display only — it never casts, targets, or clicks for you.
 
+Docs site (static, under `docs/`): enable **Settings → Pages → Deploy from a branch → `main` / `/docs`**.
+
 ## Install
 
 1. Copy or junction the `Rotator` folder into:
