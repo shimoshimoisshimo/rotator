@@ -15,6 +15,8 @@
   --font-display: "Teko", "Arial Narrow", sans-serif;
   --font-body: "Sora", "Segoe UI", sans-serif;
   --max: 68rem;
+  --gutter: clamp(1rem, 4vw, 2.5rem);
+  --shell-pad: max(var(--gutter), calc((100% - var(--max)) / 2));
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -124,7 +126,7 @@ pre code {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding: 0.75rem clamp(1rem, 4vw, 2.5rem);
+  padding: 0.75rem var(--shell-pad);
   background: rgba(10, 16, 14, 0.82);
   border-bottom: 1px solid var(--line);
   backdrop-filter: blur(10px);
@@ -179,7 +181,7 @@ pre code {
   align-items: center;
   gap: clamp(2rem, 5vw, 3.5rem);
   min-height: calc(100svh - 3.5rem);
-  padding: clamp(2.5rem, 7vw, 5rem) clamp(1rem, 4vw, 2.5rem) clamp(3rem, 8vw, 5rem);
+  padding: clamp(2.5rem, 7vw, 5rem) var(--shell-pad) clamp(3rem, 8vw, 5rem);
   overflow: hidden;
 }
 
@@ -636,7 +638,7 @@ pre code {
 .section {
   position: relative;
   z-index: 1;
-  padding: clamp(3.5rem, 9vw, 5.5rem) clamp(1rem, 4vw, 2.5rem);
+  padding: clamp(3.5rem, 9vw, 5.5rem) var(--shell-pad);
   border-top: 1px solid var(--line);
   scroll-margin-top: 4.5rem;
 }
@@ -993,7 +995,7 @@ pre code {
 .site-footer {
   position: relative;
   z-index: 1;
-  padding: 2rem clamp(1rem, 4vw, 2.5rem) 2.5rem;
+  padding: 2rem var(--shell-pad) 2.5rem;
   border-top: 1px solid var(--line);
   text-align: center;
   color: var(--muted);
