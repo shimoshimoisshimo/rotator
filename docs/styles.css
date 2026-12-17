@@ -788,7 +788,8 @@ pre code {
   display: flex;
   flex-wrap: wrap;
   align-items: stretch;
-  gap: 0.35rem 0;
+  justify-content: space-between;
+  gap: 0.75rem 0;
 }
 
 .prio-list li {
@@ -797,10 +798,9 @@ pre code {
   align-items: center;
   text-align: center;
   gap: 0.45rem;
-  flex: 1 1 5.5rem;
-  min-width: 5.25rem;
-  max-width: 8.5rem;
-  padding: 0 0.55rem;
+  flex: 1 1 0;
+  min-width: 5.5rem;
+  padding: 0 0.65rem;
   counter-increment: prio;
   position: relative;
 }
