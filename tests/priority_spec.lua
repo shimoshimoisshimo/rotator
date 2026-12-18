@@ -1007,6 +1007,24 @@ do
   sug = Priority.evaluate(state, 10)
   assert_eq(sug and sug.key, S.ARCANE, "mm trackSting off: stale alerts do not force Sniper")
   assert_eq(sug and sug.key ~= S.SNIPER, true, "mm trackSting off: Sniper is not the only press")
+  -- Available left behind while cast clocks still cool must not block Sniper.
+  state.cdAlert = {
+    [S.ARCANE] = { at = 1, readyAt = 1 },
+    [S.AIMED] = { at = 1, readyAt = 1 },
+  }
+  state.lastCast[S.ARCANE] = 0 -- ready at 6
+  state.lastCast[S.AIMED] = 0  -- ready at 6
+  state.gcdUntil = 0
+  sug = Priority.evaluate(state, 1) -- Sniper finishes at 5, before 6
+  assert_eq(sug and sug.key, S.SNIPER, "mm Available alert does not block Sniper filler")
+  assert_eq(sug and sug.ready, true, "mm Sniper is press-now during that window")
+  -- Aimed-only Available while both cast clocks cool still allows Sniper.
+  state.cdAlert = { [S.AIMED] = { at = 1, readyAt = 1 } }
+  sug = Priority.evaluate(state, 1)
+  assert_eq(sug and sug.key, S.SNIPER, "mm Aimed Available alone does not beat Sniper filler")
+  -- Clear cast stamps so later checks are about range, not leftover CDs.
+  state.lastCast[S.ARCANE] = nil
+  state.lastCast[S.AIMED] = nil
   -- True melee (Auto Shot false): Sniper must not pretend to be in range.
   state.cdAlert = nil
   state.range = {
