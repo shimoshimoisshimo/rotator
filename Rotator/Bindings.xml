@@ -1,5 +1,6 @@
 <Bindings>
-  <Binding name="ROTATORTOGGLESTING" header="ROTATOR">
+  <!-- Forever Settings / Key Bindings: keep under AddOns so other bindings stay intact. -->
+  <Binding name="ROTATORTOGGLESTING" header="ROTATOR" category="ADDONS">
     Rotator_ToggleSting();
   </Binding>
 </Bindings>
