@@ -126,6 +126,7 @@ local function printHelp()
   print("  /rotator melee    — debug Survival Melee inputs (Strider Kick, Sting, Mongoose)")
   print("  /rotator mode [auto|melee|ranged] — Survival melee plan; auto = Survival has the most points")
   print("  /rotator sting [on|off] — Serpent Sting in the plan (toggle; works in combat)")
+  print("  /rotator options  — open the Rotator options panel")
   print("  /rotator track    — debug tracking vs the target's creature type")
   print("  /rotator macro    — pick up RotTrack; shift|ctrl|alt <type> sets a modifier")
   print("  /rotator test     — Essential Cooldowns countdown bar")
@@ -135,6 +136,7 @@ end
 local function applyStingTrack(on)
   local tracking = ns.State.SetTrackSting(on)
   if ns.HUD then ns.HUD.Refresh() end
+  if ns.Options and ns.Options.Refresh then ns.Options.Refresh() end
   if tracking then
     print("|cff00ff00Rotator:|r Serpent Sting tracking on")
   else
@@ -253,6 +255,12 @@ local function onSlash(msg)
         print("|cff00ff00Rotator:|r /rotator sting [on|off]  (no arg = toggle)")
       end
     end
+  elseif cmd == "options" or cmd == "option" or cmd == "config" then
+    if ns.Options and ns.Options.Open then
+      ns.Options.Open()
+    else
+      print("|cff00ff00Rotator:|r options panel not ready")
+    end
   elseif cmd == "spec" then
     if ns.State and ns.State.DebugSpec then
       print("|cff00ff00Rotator spec:|r")
@@ -341,6 +349,7 @@ loader:SetScript("OnEvent", function(_, event, name)
     ns.State.Init()
     if ns.Keybinds and ns.Keybinds.Init then ns.Keybinds.Init() end
     ns.HUD.Init()
+    if ns.Options and ns.Options.Init then ns.Options.Init() end
     if ns.TestMode and ns.TestMode.Init then ns.TestMode.Init() end
     print("|cff00ff00Rotator:|r hunter priority HUD ready. /rotator help")
   end

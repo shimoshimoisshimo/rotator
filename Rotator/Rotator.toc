@@ -15,4 +15,5 @@ Core\Keybinds.lua
 Core\State.lua
 Core\TestMode.lua
 UI\HUD.lua
+UI\Options.lua
 Rotator.lua
