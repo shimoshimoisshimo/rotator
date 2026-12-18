@@ -957,6 +957,30 @@ do
   assert_eq(sug.key, S.SNIPER, "rapid fire lets sniper finish before sting")
 end
 
+-- Serpent Sting tracking toggle -----------------------------------------
+do
+  local state = fresh()
+  Priority.applyCast(state, S.MARK, -1, -1)
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.trackSting = false
+  local sug = Priority.evaluate(state, 0)
+  assert_eq(sug and sug.key ~= S.STING, true, "trackSting off: opener skips sting")
+  -- Sting down must not block Aimed either.
+  Priority.applyCast(state, S.HAWK, 0, 0)
+  Priority.applyCast(state, S.ARCANE, 0, 0)
+  state.lastShared = 0
+  state.gcdUntil = 1.5
+  sug = Priority.evaluate(state, 1.5)
+  assert_eq(sug and sug.key, S.AIMED, "trackSting off: Aimed is not sting-blocked")
+  state.trackSting = true
+  state.debuffs.boss.sting = nil
+  state.lastCast[S.AIMED] = 1.5
+  state.gcdUntil = 3
+  sug = Priority.evaluate(state, 3)
+  assert_eq(sug and sug.key, S.STING, "trackSting on: sting returns when missing")
+end
+
 if failed > 0 then
   print(failed .. " failures")
   os.exit(1)

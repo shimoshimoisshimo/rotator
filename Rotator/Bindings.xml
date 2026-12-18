@@ -1,0 +1,5 @@
+<Bindings>
+  <Binding name="ROTATORTOGGLESTING" header="ROTATOR">
+    Rotator_ToggleSting();
+  </Binding>
+</Bindings>

@@ -125,11 +125,32 @@ local function printHelp()
   print("  /rotator spec     — debug talent points and Marksmanship vs BM")
   print("  /rotator melee    — debug Survival Melee inputs (Strider Kick, Sting, Mongoose)")
   print("  /rotator mode [auto|melee|ranged] — Survival melee plan; auto = Survival has the most points")
+  print("  /rotator sting [on|off] — Serpent Sting in the plan (toggle; works in combat)")
   print("  /rotator track    — debug tracking vs the target's creature type")
   print("  /rotator macro    — pick up RotTrack; shift|ctrl|alt <type> sets a modifier")
   print("  /rotator test     — Essential Cooldowns countdown bar")
   print("  /rotator help")
 end
+
+local function applyStingTrack(on)
+  local tracking = ns.State.SetTrackSting(on)
+  if ns.HUD then ns.HUD.Refresh() end
+  if tracking then
+    print("|cff00ff00Rotator:|r Serpent Sting tracking on")
+  else
+    print("|cff00ff00Rotator:|r Serpent Sting tracking off")
+  end
+  return tracking
+end
+
+--- Key Bindings UI (Bindings.xml). Safe in combat — preference flip only.
+function Rotator_ToggleSting()
+  if not ns.isHunter or not ns.State or not ns.State.ToggleTrackSting then return end
+  applyStingTrack(not ns.State.TrackSting())
+end
+
+BINDING_HEADER_ROTATOR = "Rotator"
+BINDING_NAME_ROTATORTOGGLESTING = "Toggle Serpent Sting tracking"
 
 local function onSlash(msg)
   msg = (msg or ""):match("^%s*(.-)%s*$") or ""
@@ -216,6 +237,21 @@ local function onSlash(msg)
       end
     else
       print("|cff00ff00Rotator:|r State not ready")
+    end
+  elseif cmd == "sting" then
+    if not ns.State or not ns.State.SetTrackSting then
+      print("|cff00ff00Rotator:|r State not ready")
+    else
+      local arg = (rest or ""):lower()
+      if arg == "on" then
+        applyStingTrack(true)
+      elseif arg == "off" then
+        applyStingTrack(false)
+      elseif arg == "" then
+        applyStingTrack(not ns.State.TrackSting())
+      else
+        print("|cff00ff00Rotator:|r /rotator sting [on|off]  (no arg = toggle)")
+      end
     end
   elseif cmd == "spec" then
     if ns.State and ns.State.DebugSpec then

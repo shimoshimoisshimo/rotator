@@ -584,11 +584,16 @@ function Priority.specFromPoints(bm, mm, sv)
   return "bm"
 end
 
+--- Serpent Sting is in the plan: spell known and the player has not toggled it off.
+local function stingTracked(state)
+  return state.hasSting ~= false and state.trackSting ~= false
+end
+
 --- Absolute time Serpent Sting must be pressed, or nil when it is not tracked.
 -- An expired cast stamp stays due now. CDM "up" must not hide it: that
 -- boolean often stays true for a bit after the aura falls off.
 local function stingDeadline(state, now)
-  if state.hasSting == false or Priority.stingIsImmune(state) then return nil end
+  if not stingTracked(state) or Priority.stingIsImmune(state) then return nil end
   if state.hasHostileTarget == false or state.targetGUID == nil then return nil end
   if not spellInRange(state, SPELLS.STING) then return nil end
   if not watchOpen(state, SPELLS.STING, now) and state.cdm and state.cdm[SPELLS.STING] == false then
@@ -811,7 +816,7 @@ local function evaluateMarksmanAt(state, now)
     end
   end
 
-  if canDebuff and state.hasSting ~= false and not Priority.stingIsImmune(state) then
+  if canDebuff and stingTracked(state) and not Priority.stingIsImmune(state) then
     local refresh = t.sting_refresh or t.gcd or 2
     if debuffNeedsApply(state, SPELLS.STING, now, refresh) then
       local expiring, rem = debuffExpiring(state, SPELLS.STING, now, refresh)
@@ -931,7 +936,7 @@ function Priority.evaluateMeleeAt(state, now)
     }
   end
 
-  local stingNeeded = canDebuff and state.hasSting ~= false and not Priority.stingIsImmune(state)
+  local stingNeeded = canDebuff and stingTracked(state) and not Priority.stingIsImmune(state)
     and debuffNeedsApply(state, SPELLS.STING, now, 0)
   local stingOom = state.oom and state.oom[SPELLS.STING] == true
 
@@ -1020,7 +1025,7 @@ function Priority.evaluateAt(state, now)
 
   -- Sting: show inside sting_refresh before expiry; mark expiring so HUD warns not to clip ticks.
   -- An Immune result this fight removes it until combat ends.
-  if canDebuff and state.hasSting ~= false and not Priority.stingIsImmune(state) then
+  if canDebuff and stingTracked(state) and not Priority.stingIsImmune(state) then
     local refresh = t.sting_refresh or t.gcd or 2
     if debuffNeedsApply(state, SPELLS.STING, now, refresh) then
       local expiring, rem = debuffExpiring(state, SPELLS.STING, now, refresh)

@@ -67,6 +67,7 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 | `/rotator range` | Print Auto Shot / deadzone / melee / per-spell range |
 | `/rotator melee` | Print Survival Melee inputs: Strider Kick buff, Serpent Sting, Mongoose windows, current suggestion |
 | `/rotator mode auto\|melee\|ranged` | Survival Melee plan. `auto` (default) uses it when Survival has strictly the most points |
+| `/rotator sting [on\|off]` | Serpent Sting in the priority plan. No arg toggles. Works in combat. Also under Key Bindings → Rotator, or a `/rotator sting` macro |
 | `/rotator binds` | Print action-bar keybinds for tracked spells |
 | `/rotator cdm` | Print Cooldown Manager tracked auras (Mark, Sting, Rapid Fire, Aspect, Trueshot) |
 | `/rotator test` | Show or hide the Essential Cooldowns check bar. `on` / `off` forces it |
