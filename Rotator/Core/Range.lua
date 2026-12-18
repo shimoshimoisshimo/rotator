@@ -175,6 +175,9 @@ function Range.Refresh()
     cache.inRange[SPELLS.ARCANE] = false
     cache.inRange[SPELLS.AIMED] = false
     cache.inRange[SPELLS.MULTI] = false
+    -- Sniper also has the 8 yd minimum; a true Auto Shot on a big hitbox
+    -- must not leave it lit in melee while Aimed/Arcane are suppressed.
+    cache.inRange[SPELLS.SNIPER] = false
     if cache.inRange[SPELLS.MARK] == nil then cache.inRange[SPELLS.MARK] = true end
     if cache.inRange[SPELLS.HAWK] == nil then cache.inRange[SPELLS.HAWK] = true end
   elseif melee == nil and cache.band ~= nil and cache.band ~= "dead" then

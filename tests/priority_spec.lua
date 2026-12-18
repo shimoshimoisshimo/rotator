@@ -981,6 +981,45 @@ do
   assert_eq(sug and sug.key, S.STING, "trackSting on: sting returns when missing")
 end
 
+-- Marksmanship with Serpent Sting toggled off still weaves Arcane / Aimed.
+-- Stale Essential Cooldown alerts must not hide those shots and leave only Sniper.
+do
+  local state = marksman()
+  Priority.applyCast(state, S.MARK, -1, -1)
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.castingKey = nil
+  state.trackSting = false
+  state.debuffs.boss.sting = nil
+  state.range = {
+    band = "ranged",
+    shoot = true,
+    inRange = {
+      [S.MARK] = true, [S.STING] = true, [S.ARCANE] = true, [S.AIMED] = true, [S.SNIPER] = true,
+    },
+  }
+  local sug = Priority.evaluate(state, 0)
+  assert_eq(sug and sug.key, S.ARCANE, "mm trackSting off: Arcane before Sniper when ready")
+  state.cdAlert = {
+    [S.ARCANE] = { at = 0, readyAt = 9999 },
+    [S.AIMED] = { at = 0, readyAt = 9999 },
+  }
+  sug = Priority.evaluate(state, 10)
+  assert_eq(sug and sug.key, S.ARCANE, "mm trackSting off: stale alerts do not force Sniper")
+  assert_eq(sug and sug.key ~= S.SNIPER, true, "mm trackSting off: Sniper is not the only press")
+  -- Melee / dead zone must not prefer Sniper over out-of-range Arcane either.
+  state.cdAlert = nil
+  state.range = {
+    band = "melee",
+    shoot = true,
+    inRange = {
+      [S.MARK] = true, [S.STING] = false, [S.ARCANE] = false, [S.AIMED] = false, [S.SNIPER] = true,
+    },
+  }
+  sug = Priority.evaluate(state, 0)
+  assert_eq(sug and sug.key ~= S.SNIPER, true, "mm trackSting off: Sniper stays off in melee")
+end
+
 if failed > 0 then
   print(failed .. " failures")
   os.exit(1)
