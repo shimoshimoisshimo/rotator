@@ -18,6 +18,18 @@ Data.SPELLS = {
   ASPECT_HAWK = "aspect_hawk",
   TRUESHOT = "trueshot",
   AUTO_SHOT = "auto_shot",
+  -- Survival melee
+  RAPTOR = "raptor",
+  MONGOOSE = "mongoose",
+  WING_CLIP = "wing_clip",
+  STRIDER_KICK = "strider_kick",
+  IMMOLATION_TRAP = "immolation_trap",
+  ASPECT_BEAST = "aspect_beast",
+  EXPOSE_PREY = "expose_prey",       -- player buff: Mongoose Bite window from the talent
+  DEFENSIVE_STATE = "defensive_state", -- player buff: Mongoose Bite window after you dodge
+  -- Not spells: movement prompts in the melee plan.
+  WALK_IN = "walk_in",
+  BACK_OUT = "back_out",
   TRACK_BEASTS = "track_beasts",
   TRACK_DEMONS = "track_demons",
   TRACK_DRAGONKIN = "track_dragonkin",
@@ -42,6 +54,14 @@ Data.SPELL_IDS = {
   aspect_hawk = 25296,
   trueshot = 20906,
   auto_shot = 75,
+  raptor = 14266,          -- rank 8
+  mongoose = 14271,        -- rank 4
+  wing_clip = 14268,       -- rank 3
+  strider_kick = 1317257,  -- Survival talent; its speed buff on you has the same id
+  immolation_trap = 14305, -- rank 5
+  aspect_beast = 13161,
+  expose_prey = 1310726,   -- the proc buff, not the talent (1310532)
+  defensive_state = 5302,
   track_beasts = 1494,
   track_demons = 19878,
   track_dragonkin = 19879,
@@ -106,6 +126,32 @@ Data.STING_IDS = {
   [25295] = true,
 }
 
+-- Survival melee ranks (wowsims forever spell_data_auto_gen.go, checked on Wowhead Forever).
+Data.RAPTOR_IDS = {
+  [2973] = true, [14260] = true, [14261] = true, [14262] = true,
+  [14263] = true, [14264] = true, [14265] = true, [14266] = true,
+}
+Data.MONGOOSE_IDS = { [1495] = true, [14269] = true, [14270] = true, [14271] = true }
+Data.WING_CLIP_IDS = { [2974] = true, [14267] = true, [14268] = true }
+Data.IMMOLATION_TRAP_IDS = {
+  [13795] = true, [14302] = true, [14303] = true, [14304] = true, [14305] = true,
+}
+Data.ASPECT_BEAST_IDS = { [13161] = true, [1299445] = true, [1299446] = true, [1299447] = true }
+
+-- Every multi-rank spell, by key. Used to resolve casts, keybinds and Cooldown Manager rows.
+Data.RANK_IDS = {
+  hawk = Data.HAWK_IDS,
+  aspect_hawk = Data.ASPECT_HAWK_IDS,
+  mark = Data.MARK_IDS,
+  multi = Data.MULTI_IDS,
+  sniper = Data.SNIPER_IDS,
+  raptor = Data.RAPTOR_IDS,
+  mongoose = Data.MONGOOSE_IDS,
+  wing_clip = Data.WING_CLIP_IDS,
+  immolation_trap = Data.IMMOLATION_TRAP_IDS,
+  aspect_beast = Data.ASPECT_BEAST_IDS,
+}
+
 -- Other aspects replace Hawk; matched by name prefix "Aspect of the".
 Data.ASPECT_NAME_PREFIX = "aspect of the"
 
@@ -132,6 +178,16 @@ Data.SPELL_NAMES = {
   aspect_hawk = "Aspect of the Hawk",
   trueshot = "Trueshot Aura",
   auto_shot = "Auto Shot",
+  raptor = "Raptor Strike",
+  mongoose = "Mongoose Bite",
+  wing_clip = "Wing Clip",
+  strider_kick = "Strider Kick",
+  immolation_trap = "Immolation Trap",
+  aspect_beast = "Aspect of the Beast",
+  expose_prey = "Expose Prey",
+  defensive_state = "Defensive State",
+  walk_in = "Walk in",
+  back_out = "Back out",
   track_beasts = "Track Beasts",
   track_demons = "Track Demons",
   track_dragonkin = "Track Dragonkin",
@@ -206,7 +262,23 @@ Data.DEFAULTS = {
   hawk_link_window = 5.0,
   hawk_retire_window = 6.0,
   hawk_arrival_timeout = 5.0,
+  -- Survival melee (cooldowns are replaced by tooltip values once learned)
+  melee_range = 5.0,
+  raptor_cd = 6.0,
+  mongoose_cd = 5.0,
+  strider_kick_cd = 10.0, -- not in the sim data; learned from the tooltip
+  immolation_trap_cd = 30.0,
+  -- Every trap locks the others. Learned from Immolation Trap's cooldown after
+  -- another trap; until then Immolation Trap's own cooldown is used.
+  trap_shared_cd = 0,
 }
+
+--- Any trap other than Immolation Trap (Freezing, Frost, Explosive, ...).
+function Data.IsOtherTrapName(name)
+  if type(name) ~= "string" then return false end
+  local lower = name:lower()
+  return lower:find(" trap", 1, true) ~= nil and lower ~= Data.SPELL_NAMES.immolation_trap:lower()
+end
 
 Data.PRIORITY = {
   Data.SPELLS.MARK,
@@ -230,6 +302,35 @@ Data.COOLDOWN_FIELDS = {
   bestial_wrath = "bestial_wrath_cd",
   rapid_fire = "rapid_fire_cd",
   elunes_light = "elunes_light_cd",
+  raptor = "raptor_cd",
+  mongoose = "mongoose_cd",
+  strider_kick = "strider_kick_cd",
+  immolation_trap = "immolation_trap_cd",
+}
+
+-- Need the target inside melee range (5 yd).
+Data.MELEE_RANGE = {
+  [Data.SPELLS.RAPTOR] = true,
+  [Data.SPELLS.MONGOOSE] = true,
+  [Data.SPELLS.WING_CLIP] = true,
+  [Data.SPELLS.STRIDER_KICK] = true,
+}
+
+-- Not on the global cooldown. Raptor Strike goes off on your next swing.
+Data.OFF_GCD = {
+  [Data.SPELLS.RAPTOR] = true,
+}
+
+-- Self-cast with no target range (trap at your feet).
+Data.NO_RANGE = {
+  [Data.SPELLS.IMMOLATION_TRAP] = true,
+  [Data.SPELLS.ASPECT_BEAST] = true,
+}
+
+-- Movement prompts: no spell, icon only.
+Data.MOVE_ICONS = {
+  walk_in = "Interface\\Icons\\Ability_Rogue_Sprint",
+  back_out = "Interface\\Icons\\Ability_Hunter_Pathfinding",
 }
 
 -- Forever vanilla hunter rule: these shots have an 8 yd minimum (dead zone) as well as a max.
@@ -238,6 +339,7 @@ Data.HAS_DEADZONE = {
   [Data.SPELLS.STING] = true,
   [Data.SPELLS.ARCANE] = true,
   [Data.SPELLS.AIMED] = true,
+  [Data.SPELLS.MULTI] = true,
   [Data.SPELLS.AUTO_SHOT] = true,
 }
 
@@ -266,6 +368,9 @@ function Data.KeyFromSpellID(spellID)
   if Data.STING_IDS[spellID] then return Data.SPELLS.STING end
   if Data.MULTI_IDS and Data.MULTI_IDS[spellID] then return Data.SPELLS.MULTI end
   if Data.SNIPER_IDS and Data.SNIPER_IDS[spellID] then return Data.SPELLS.SNIPER end
+  for key, set in pairs(Data.RANK_IDS) do
+    if set[spellID] then return key end
+  end
   for key, id in pairs(Data.SPELL_IDS) do
     if id == spellID then return key end
   end

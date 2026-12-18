@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Rotator
-## Notes: BM Turret live priority HUD for WoW Forever
+## Notes: Hunter live priority HUD for WoW Forever (BM Turret, Marksmanship, Survival Melee)
 ## Author: Rotator
 ## Version: 0.1.0
 ## SavedVariables: RotatorDB

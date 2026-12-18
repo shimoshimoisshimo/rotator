@@ -2,7 +2,7 @@
 
 Live priority HUD for **World of Warcraft: Forever** hunters.
 
-Shows what to press next for Beast Mastery Turret ([toxickevinferm guide](https://toxickevinferm.github.io/hunter-guide/guide/?build=bm-turret), `turret-hawk`) and for Marksmanship. Display only — it never casts, targets, or clicks for you.
+Shows what to press next for Beast Mastery Turret ([toxickevinferm guide](https://toxickevinferm.github.io/hunter-guide/guide/?build=bm-turret), `turret-hawk`), for Marksmanship, and for Survival Melee ([wowsims Forever](https://www.wowsims.com/forever/hunter/dps/) "Melee" rotation). Display only — it never casts, targets, or clicks for you.
 
 Docs site (static, under `docs/`): enable **Settings → Pages → Deploy from a branch → `main` / `/docs`**.
 
@@ -27,6 +27,10 @@ Tracked Buffs works the same way. Rotator only needs the bar's on/off state.
 | Rapid Fire | Whether the attack-speed buff is up. Aimed Shot and Sniper Shot use the shorter cast only while this is up. |
 | Aspect of the Hawk | Pre-pull skips Aspect when it is already on you. |
 | Trueshot Aura | Beast Mastery skips Trueshot while it is already up. |
+| Expose Prey | Survival Melee. The buff that opens Mongoose Bite. |
+| Defensive State | Survival Melee. The buff you get after you dodge; it also opens Mongoose Bite. |
+| Strider Kick | Survival Melee. The speed buff. While it is up and Serpent Sting is down, Rotator says **BACK OUT FOR STING**. |
+| Aspect of the Beast | Survival Melee pre-pull skips Aspect when it is already on you. |
 
 Summon Hawk does not come from the Cooldown Manager. Hawks are tracked from your casts and the game's totem slots.
 
@@ -42,6 +46,7 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 | Sniper Shot | When Sniper Shot is ready. Marksmanship only. Skip it if you do not have the talent. |
 | Rapid Fire | The Rapid Fire icon on the cooldown row. |
 | Elune's Light | The Elune's Light icon on the cooldown row. Night elf racial. Skip it on other races. |
+| Raptor Strike, Mongoose Bite, Strider Kick, Immolation Trap | Survival Melee. When each is ready. |
 
 ### Check
 
@@ -59,7 +64,9 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 | `/rotator reset` | Default position, scale, lock |
 | `/rotator probe` | Start recording client readability to SavedVariables |
 | `/rotator probe off` | Stop recording |
-| `/rotator range` | Print Auto Shot / deadzone / per-spell range |
+| `/rotator range` | Print Auto Shot / deadzone / melee / per-spell range |
+| `/rotator melee` | Print Survival Melee inputs: Strider Kick buff, Serpent Sting, Mongoose windows, current suggestion |
+| `/rotator mode auto\|melee\|ranged` | Survival Melee plan. `auto` (default) uses it when Survival has strictly the most points |
 | `/rotator binds` | Print action-bar keybinds for tracked spells |
 | `/rotator cdm` | Print Cooldown Manager tracked auras (Mark, Sting, Rapid Fire, Aspect, Trueshot) |
 | `/rotator test` | Show or hide the Essential Cooldowns check bar. `on` / `off` forces it |
@@ -68,13 +75,13 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 ## What it shows
 
 - **Main icon and two queue icons** — one plan (ready vs dimmed wait; red wash OOR/deadzone; blue wash OOM; action-bar keybind). Each icon is what comes after you press the one before it. A filler is left out when a higher-priority spell comes due before this one would finish. That spell is shown instead.
-- **Cooldown row** — Rapid Fire and Elune's Light. These never take the main icon. Keybinds included.
+- **Cooldown row** — Raptor Strike (Survival Melee), Rapid Fire and Elune's Light. These never take the main icon. Keybinds included.
 - **Pre-pull** — Aspect of the Hawk → Trueshot Aura → Hunter's Mark when out of combat with a live hostile
 - **Range** — Forever Auto Shot window (8–35 yd). Label shows **DEAD ZONE** / **TOO FAR** / **MELEE** when relevant
 
 ## Priority (in combat)
 
-**Marksmanship** is used when that tree has strictly the most points. Every other spread, including Survival, uses **Beast Mastery**.
+**Survival Melee** is used when Survival has strictly the most points (`/rotator mode melee` or `ranged` overrides this). Otherwise **Marksmanship** is used when that tree has strictly the most points, and every other spread uses **Beast Mastery**.
 
 Amber means the spell is coming and you should not press it yet. Serpent Sting goes amber in the last ~2 seconds so the last tick is not clipped; press when the amber clears. The same countdown is used for an early Summon Hawk. Hunter's Mark and Serpent Sting are skipped for the rest of the fight after that target's combat text says Immune.
 
@@ -93,6 +100,27 @@ Rapid Fire and Elune's Light stay on the cooldown row. They are not part of eith
 With Rapid Fire up the whole time, Aimed Shot goes from 2.0 seconds to about 1.43 seconds. That is shorter than the 1.5 second global cooldown, so the check uses 1.5 seconds: you can press the sting or hawk when the global cooldown ends. If Rapid Fire drops before the cast starts, the cast stays 2.0 seconds. If it drops during the cast, only the time left on the buff is sped up.
 
 Hawks are tracked from your Summon Hawk casts and the game's totem-slot events (same approach as HawkTimer). HawkTimer can keep running for hawk bars; Rotator does not draw those bars.
+
+### Survival Melee
+
+Single target, from the wowsims Forever "Melee" rotation. AoE (Explosive Trap, Volley, multi-dot Sting) is not shown.
+
+0. Aspect of the Beast, if you know it and it is off (another aspect, or after dying). An unknown state never prompts.
+1. Hunter's Mark, if it is not on the current target. Expose Prey only procs on a marked target.
+2. **BACK OUT FOR STING** while Strider Kick's speed buff is up and Serpent Sting is down (and you have the mana for Sting).
+3. Outside melee range (**Walk in**): Serpent Sting if it is down, Arcane Shot, Multi-Shot, then **WALK IN** when nothing can be shot. In the 5–8 yd dead zone it goes straight to WALK IN.
+4. In melee: Immolation Trap, Mongoose Bite (only while Expose Prey or Defensive State is up), Strider Kick, Summon Hawk, Wing Clip.
+
+**Raptor Strike** is not in the list, since it is usually macroed onto every button. It leads the cooldown row instead:
+
+- bright: ready
+- **green**: queued, goes off on your next swing
+- dimmed with a countdown: on cooldown
+- red: ready but you are out of melee range
+
+A spell further down is shown when the one above it is still on cooldown; the plan never waits for a higher spell.
+
+Melee range comes from the client's range check for Raptor Strike (then Wing Clip, then Mongoose Bite). The label shows **MELEE** inside 5 yd and **DEADZONE** at 5–8 yd. Pre-pull is Hunter's Mark, then Aspect of the Beast.
 
 ### Marksmanship
 
@@ -134,6 +162,7 @@ Cast each tracked spell once **out of combat** (any hostile target is fine) so R
 ```powershell
 luajit tests/priority_spec.lua
 luajit tests/hawks_spec.lua
+luajit tests/melee_spec.lua
 ```
 
 ## License

@@ -32,7 +32,15 @@ local function db()
   return RotatorDB.hud
 end
 
+local MOVE_LABEL = {
+  walk_in = "WALK IN",
+  back_out = "BACK OUT FOR STING",
+}
+
 local function iconTexture(key)
+  if Data.MOVE_ICONS and Data.MOVE_ICONS[key] then
+    return Data.MOVE_ICONS[key]
+  end
   local id = Data.SPELL_IDS[key]
   if id and C_Spell and C_Spell.GetSpellTexture then
     local ok, tex = pcall(C_Spell.GetSpellTexture, id)
@@ -1182,8 +1190,26 @@ local function setCooldownIcon(btn, info, now)
     btn._texKey = info.key
   end
   setHotkey(btn, info.key)
+  -- Green wash: Raptor Strike is queued and goes off on the next swing.
+  if not btn.queuedWash then
+    btn.queuedWash = btn:CreateTexture(nil, "OVERLAY")
+    btn.queuedWash:SetAllPoints()
+    btn.queuedWash:SetColorTexture(0.2, 0.9, 0.3, 0.45)
+  end
+  btn.queuedWash:Hide()
   local oom = spellIsOom(info.key)
-  if oom then
+  if info.outOfRange and info.ready then
+    btn.dim:Hide()
+    btn.tex:SetDesaturated(true)
+    clearSwipe(btn)
+    setWashes(btn, true, false)
+  elseif info.queued then
+    btn.dim:Hide()
+    btn.tex:SetDesaturated(false)
+    clearSwipe(btn)
+    clearWashes(btn)
+    btn.queuedWash:Show()
+  elseif oom then
     btn.dim:Hide()
     btn.tex:SetDesaturated(true)
     clearSwipe(btn)
@@ -1229,6 +1255,8 @@ local function playerHasAspectHawk(s)
 end
 
 local function targetHasMark(s)
+  -- Read straight off the target when possible (State.markOnTarget).
+  if s.markOnTarget ~= nil then return s.markOnTarget end
   local guid = s.targetGUID
   if guid and s.debuffs[guid] and s.debuffs[guid][Data.SPELLS.MARK] then
     local exp = s.debuffs[guid][Data.SPELLS.MARK]
@@ -1252,6 +1280,16 @@ end
 local function prepullHint()
   local s = State.Get()
   if s.inCombat or not s.hasHostileTarget then return nil end
+  if s.melee then
+    -- Survival melee pre-pull: Hunter's Mark, then Aspect of the Beast.
+    if not targetHasMark(s) then
+      return Data.SPELLS.MARK
+    end
+    if s.hasAspectBeast ~= false and s.aspectBeastActive == false then
+      return Data.SPELLS.ASPECT_BEAST
+    end
+    return nil
+  end
   if not playerHasAspectHawk(s) then
     return Data.SPELLS.ASPECT_HAWK
   end
@@ -1286,7 +1324,8 @@ function HUD.Refresh()
   pressKey = nil
   if pre then
     if not spellOutOfRange(s, pre) then pressKey = pre end
-  elseif sug and sug.ready and not sug.expiring and not sug.outOfRange and not sug.duringCast then
+  elseif sug and sug.ready and not sug.expiring and not sug.outOfRange and not sug.duringCast
+      and not MOVE_LABEL[sug.key] then
     pressKey = sug.key
   end
   if pre then
@@ -1300,6 +1339,8 @@ function HUD.Refresh()
     local sim = Priority.copyTable(s)
     if pre == Data.SPELLS.ASPECT_HAWK then
       sim.aspectHawkActive = true
+    elseif pre == Data.SPELLS.ASPECT_BEAST then
+      sim.aspectBeastActive = true
     elseif pre == Data.SPELLS.TRUESHOT then
       sim.trueshotActive = true
     else
@@ -1312,7 +1353,15 @@ function HUD.Refresh()
     end
     updateRangeLabel(s, { outOfRange = preOor })
   else
-    if prepullText then prepullText:Hide() end
+    local moveLabel = sug and MOVE_LABEL[sug.key]
+    if prepullText then
+      if moveLabel then
+        prepullText:SetText(moveLabel)
+        prepullText:Show()
+      else
+        prepullText:Hide()
+      end
+    end
     if sug then
       setIcon(mainBtn, sug.key, sug.ready, sug.readyAt, now, sug.outOfRange, sug.expiring, sug.expiresIn, s)
     else
@@ -1392,7 +1441,7 @@ function HUD.Init()
     hud.point, hud.relativePoint, hud.x, hud.y = point, rel, x, y
   end)
 
-  -- Cooldown row: Rapid Fire and Elune's Light.
+  -- Cooldown row: Raptor Strike (Survival melee), Rapid Fire and Elune's Light.
   cdBtns = {}
   cdShown = -1
   for i = 1, 4 do

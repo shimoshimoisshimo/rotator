@@ -136,6 +136,12 @@ local function fromCast(state, key, now)
   if key == SPELLS.ELUNES_LIGHT then
     return last + (t.elunes_light_cd or 180)
   end
+  -- Survival melee cooldowns (raptor_cd, mongoose_cd, ...).
+  local field = Data.COOLDOWN_FIELDS[key]
+  local cd = field and (t[field] or Data.DEFAULTS[field])
+  if type(cd) == "number" then
+    return last + cd
+  end
   return last
 end
 
@@ -150,7 +156,20 @@ local function castStamp(state, key)
   return state.lastCast and state.lastCast[key]
 end
 
+local ownReadyAt
+
+--- Ready time from casts and Essential Cooldowns alerts. Immolation Trap also
+-- waits for every other trap's cooldown, whichever source said so.
 local function readyAt(state, key, now)
+  local ready = ownReadyAt(state, key, now)
+  if key == SPELLS.IMMOLATION_TRAP then
+    local others = state.otherTrapUntil
+    if type(others) == "number" and others > ready then ready = others end
+  end
+  return ready
+end
+
+ownReadyAt = function(state, key, now)
   local castReady = fromCast(state, key, now)
   local alert = alertFor(state, key)
   if not alert then
@@ -366,6 +385,10 @@ local function debuffNeedsApply(state, key, now, refreshWithin)
   refreshWithin = refreshWithin or 0
   -- The cast just went out. Wait for the tracked bar before asking again.
   if watchOpen(state, key, now) then return false end
+  -- Hunter's Mark read straight off the target wins over timers and bars.
+  if key == SPELLS.MARK and state.markOnTarget ~= nil then
+    return state.markOnTarget == false
+  end
   -- CDM down → apply.
   if state.cdm and state.cdm[key] == false then
     return true
@@ -476,7 +499,23 @@ local function sharedChoice(state, now)
   return SPELLS.ARCANE, nil
 end
 
+local function isOffGcd(key)
+  return Data.OFF_GCD and Data.OFF_GCD[key] == true
+end
+
+local function isMoveKey(key)
+  return key == SPELLS.WALK_IN or key == SPELLS.BACK_OUT
+end
+Priority.isMoveKey = isMoveKey
+
 local function spellReadyTime(state, key, now)
+  -- Raptor Strike waits for its own cooldown only; it goes off on the next swing.
+  if isOffGcd(key) then
+    return math.max(now, readyAt(state, key, now))
+  end
+  if isMoveKey(key) then
+    return nextGcdTime(state, now)
+  end
   local free = nextGcdTime(state, now)
   local cd = readyAt(state, key, now)
   return math.max(free, cd)
@@ -671,7 +710,8 @@ local function presentSuggestion(state, now, candidates, order)
   end)
 
   local best = candidates[1]
-  local ready = best.inRange and best.readyAt <= now + 0.05 and gcdReady(state, now)
+  local ready = best.inRange and best.readyAt <= now + 0.05
+    and (isOffGcd(best.key) or gcdReady(state, now))
   if best.readyAt > now + 0.05 or not best.inRange then
     ready = false
   end
@@ -816,7 +856,124 @@ local function evaluateMarksmanAt(state, now)
   return presentSuggestion(state, now, candidates, order)
 end
 
+--- Range table the look-ahead uses after a Walk in or Back out.
+function Priority.rangeAfterMove(key)
+  local inMelee = key == SPELLS.WALK_IN
+  local r = {
+    band = inMelee and "melee" or "ranged",
+    shoot = not inMelee,
+    melee = inMelee,
+    inRange = {
+      [SPELLS.MARK] = true,
+      [SPELLS.HAWK] = true,
+      [SPELLS.STING] = not inMelee,
+      [SPELLS.ARCANE] = not inMelee,
+      [SPELLS.AIMED] = not inMelee,
+      [SPELLS.MULTI] = not inMelee,
+      [SPELLS.AUTO_SHOT] = not inMelee,
+    },
+  }
+  for k in pairs(Data.MELEE_RANGE) do r.inRange[k] = inMelee end
+  return r
+end
+
+--- Mongoose Bite is usable: Expose Prey or Defensive State is up, or the client says so.
+function Priority.biteOpen(state)
+  local cdm = state.cdm or {}
+  if cdm[SPELLS.EXPOSE_PREY] == true or cdm[SPELLS.DEFENSIVE_STATE] == true then
+    return true
+  end
+  return state.mongooseUsable == true
+end
+
+--- true in melee, false outside, and true when range is unknown (offline tests).
+local function inMeleeRange(state)
+  local range = state.range
+  if not range then return true end
+  if range.band == "melee" or range.melee == true then return true end
+  if range.band == nil and range.melee == nil then return true end
+  return false
+end
+
+local MELEE_ORDER = {
+  [SPELLS.ASPECT_BEAST] = 0,
+  [SPELLS.RAPTOR] = 1,
+  [SPELLS.MARK] = 2,
+  [SPELLS.BACK_OUT] = 3,
+  [SPELLS.STING] = 4,
+  [SPELLS.ARCANE] = 5,
+  [SPELLS.MULTI] = 6,
+  [SPELLS.WALK_IN] = 7,
+  [SPELLS.IMMOLATION_TRAP] = 8,
+  [SPELLS.MONGOOSE] = 9,
+  [SPELLS.STRIDER_KICK] = 10,
+  [SPELLS.HAWK] = 11,
+  [SPELLS.WING_CLIP] = 12,
+}
+
+--- Survival melee (wowsims forever melee.apl.siml, single target), without
+-- Raptor Strike (cooldown row): Hunter's Mark, back out for Serpent Sting while Strider Kick's
+-- speed is up, then outside melee Sting / Arcane / Multi-Shot and Walk in,
+-- then Immolation Trap, Mongoose Bite, Strider Kick, Summon Hawk, Wing Clip.
+function Priority.evaluateMeleeAt(state, now)
+  local candidates = {}
+  local canDebuff = state.hasHostileTarget ~= false and state.targetGUID ~= nil
+  local inMelee = inMeleeRange(state)
+
+  local function add(key)
+    if not isMoveKey(key) and not spellInRange(state, key) then return end
+    candidates[#candidates + 1] = {
+      key = key,
+      readyAt = spellReadyTime(state, key, now),
+      inRange = true,
+      expiring = false,
+      expiresIn = nil,
+    }
+  end
+
+  local stingNeeded = canDebuff and state.hasSting ~= false and not Priority.stingIsImmune(state)
+    and debuffNeedsApply(state, SPELLS.STING, now, 0)
+  local stingOom = state.oom and state.oom[SPELLS.STING] == true
+
+  -- Raptor Strike is not in the plan: it is usually macroed onto every button.
+  -- It sits on the cooldown row instead (Priority.cooldownRow).
+
+  -- Aspect of the Beast dropped (another aspect, death): put it back first.
+  -- Only on a definite false; unknown (nil) never prompts.
+  if state.hasAspectBeast ~= false and state.aspectBeastActive == false then
+    add(SPELLS.ASPECT_BEAST)
+  end
+
+  if canDebuff and state.hasMark ~= false and not Priority.markIsImmune(state)
+      and debuffNeedsApply(state, SPELLS.MARK, now, 0) then
+    add(SPELLS.MARK)
+  end
+
+  if inMelee then
+    -- Strider Kick's speed is up and Sting is down: step out past the dead zone for it.
+    if stingNeeded and not stingOom and state.cdm and state.cdm[SPELLS.STRIDER_KICK] == true then
+      add(SPELLS.BACK_OUT)
+    end
+    if state.hasImmolationTrap ~= false then add(SPELLS.IMMOLATION_TRAP) end
+    if state.hasMongoose ~= false and Priority.biteOpen(state) then add(SPELLS.MONGOOSE) end
+    if state.hasStriderKick ~= false then add(SPELLS.STRIDER_KICK) end
+    if state.hasHawk ~= false then add(SPELLS.HAWK) end
+    if state.hasWingClip ~= false then add(SPELLS.WING_CLIP) end
+  else
+    -- Walk in: shots that land on the way, then close the distance.
+    if stingNeeded then add(SPELLS.STING) end
+    if state.hasArcane ~= false then add(SPELLS.ARCANE) end
+    if state.hasMulti ~= false then add(SPELLS.MULTI) end
+    add(SPELLS.WALK_IN)
+  end
+
+  return presentSuggestion(state, now, candidates, MELEE_ORDER)
+end
+
 function Priority.evaluateAt(state, now)
+  if state.melee then
+    return Priority.evaluateMeleeAt(state, now)
+  end
   if state.spec == "mm" then
     return evaluateMarksmanAt(state, now)
   end
@@ -943,6 +1100,29 @@ function Priority.applyCast(state, key, castTime, now)
   end
 
   local len = castLength(state, key, castTime)
+  if isOffGcd(key) then
+    -- Next-swing attack: no global cooldown, no cast.
+    if key == SPELLS.RAPTOR then state.raptorQueued = false end
+    return state
+  end
+  if isMoveKey(key) then
+    -- The queue assumes the move worked: in melee after Walk in, at range after Back out.
+    state.range = Priority.rangeAfterMove(key)
+  end
+  if key == SPELLS.MONGOOSE then
+    -- A bite spends both windows.
+    state.cdm = state.cdm or {}
+    state.cdm[SPELLS.EXPOSE_PREY] = false
+    state.cdm[SPELLS.DEFENSIVE_STATE] = false
+    state.mongooseUsable = false
+  end
+  if key == SPELLS.STRIDER_KICK then
+    state.cdm = state.cdm or {}
+    state.cdm[SPELLS.STRIDER_KICK] = true
+  end
+  if key == SPELLS.ASPECT_BEAST then
+    state.aspectBeastActive = true
+  end
   if len then
     state.castingKey = key
     state.castingUntil = castTime + len
@@ -967,6 +1147,7 @@ function Priority.applyCast(state, key, castTime, now)
     state.debuffs[guid] = state.debuffs[guid] or {}
     local dur = (key == SPELLS.MARK) and t.mark_duration or t.sting_duration
     state.debuffs[guid][key] = castTime + dur
+    if key == SPELLS.MARK and state.markOnTarget ~= nil then state.markOnTarget = true end
     -- Look-ahead must override live CDM "down" or every queue slot stays Mark/Sting.
     -- Only touch cdm when the table already exists (copied from live state); do not
     -- invent one that would mask timer expiry in pure-timer sims/tests.
@@ -1034,7 +1215,9 @@ function Priority.queue(state, now, depth)
     local len = castLength(sim, sug.key, castAt)
     local tm = timings(sim)
     local gcd = tm.gcd or 1.5
-    if len and len > gcd then
+    if isOffGcd(sug.key) then
+      t = castAt
+    elseif len and len > gcd then
       t = castAt + len
     else
       t = castAt + gcd
@@ -1049,6 +1232,10 @@ end
 function Priority.cooldownRow(state, now)
   now = now or 0
   local keys = {}
+  -- Survival melee: Raptor Strike leads the row. It is pressed through macros,
+  -- so the row only says whether it is ready, queued for the swing, or out of reach.
+  local raptor = state.melee and state.hasRaptor ~= false
+  if raptor then keys[#keys + 1] = SPELLS.RAPTOR end
   for _, key in ipairs(Data.COOLDOWN_ROW) do
     if not (key == SPELLS.ELUNES_LIGHT and state.hasElunesLight == false) then
       keys[#keys + 1] = key
@@ -1058,11 +1245,16 @@ function Priority.cooldownRow(state, now)
   for i = 1, #keys do
     local key = keys[i]
     local when = readyAt(state, key, now)
-    row[#row + 1] = {
+    local info = {
       key = key,
       ready = when <= now + 0.05,
       readyAt = when,
     }
+    if key == SPELLS.RAPTOR then
+      info.queued = state.raptorQueued == true
+      info.outOfRange = not inMeleeRange(state)
+    end
+    row[#row + 1] = info
   end
   return row
 end

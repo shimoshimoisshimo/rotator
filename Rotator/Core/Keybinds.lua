@@ -187,7 +187,7 @@ local function spellIdsForKey(key)
     [Data.SPELLS.MULTI] = Data.MULTI_IDS,
     [Data.SPELLS.SNIPER] = Data.SNIPER_IDS,
   }
-  local set = sets[key]
+  local set = sets[key] or (Data.RANK_IDS and Data.RANK_IDS[key])
   if set then
     for id in pairs(set) do
       ids[#ids + 1] = id
