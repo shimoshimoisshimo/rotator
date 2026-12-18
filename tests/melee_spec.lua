@@ -374,6 +374,25 @@ do
   assert_eq(snap.inRange[S.MULTI], true, "range: Multi-Shot in the Auto Shot window")
   assert_eq(snap.inRange[S.RAPTOR], false, "range: no Raptor at range")
 
+  -- Big hitbox: Auto Shot and Raptor both true. Keep the shoot window so
+  -- ranged shots are not washed red; melee spells still see range.melee.
+  answers.shoot, answers.near, answers.melee = true, true, true
+  Range.Refresh()
+  snap = Range.Snapshot()
+  assert_eq(snap.band, "ranged", "range: Auto Shot wins over melee on a big hitbox")
+  assert_eq(snap.melee, true, "range: melee flag still set on a big hitbox")
+  assert_eq(snap.inRange[S.ARCANE], true, "range: Arcane stays up when Auto Shot works")
+  assert_eq(snap.inRange[S.SNIPER], true, "range: Sniper stays up when Auto Shot works")
+  assert_eq(snap.inRange[S.RAPTOR], true, "range: Raptor still in range on a big hitbox")
+
+  -- Too far: Raptor must not flip the band to MELEE (Forever can lie here).
+  answers.shoot, answers.near, answers.melee = false, false, true
+  Range.Refresh()
+  snap = Range.Snapshot()
+  assert_eq(snap.band, "far", "range: too far stays far even if Raptor lies")
+  assert_eq(snap.melee, false, "range: ignore false-positive melee when too far")
+  assert_eq(snap.inRange[S.RAPTOR], false, "range: no Raptor when too far")
+
   answers.shoot, answers.near, answers.melee = true, true, nil
   Range.Refresh()
   snap = Range.Snapshot()
