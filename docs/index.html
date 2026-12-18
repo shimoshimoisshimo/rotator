@@ -6,7 +6,7 @@
     <title>Rotator — Hunter Priority HUD for WoW Forever</title>
     <meta
       name="description"
-      content="A priority HUD for WoW Forever hunters. Beast Mastery Turret and Marksmanship, based on WoWSims."
+      content="A priority HUD for WoW Forever hunters. Beast Mastery Turret, Marksmanship, and Survival Melee, based on WoWSims."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -46,8 +46,8 @@
           <p class="brand" id="hero-brand">Rotator</p>
           <h1>The best rotations based on WoWSims</h1>
           <p class="lede">
-            Shows Forever hunters what to press next — BM Turret and
-            Marksmanship. You still hit every key.
+            Shows Forever hunters what to press next — BM Turret,
+            Marksmanship, and Survival Melee. You still hit every key.
           </p>
           <div class="cta-row">
             <a class="btn btn-primary" href="#rotation">See how it prioritizes</a>
@@ -158,8 +158,10 @@
         <div class="section-inner">
           <h2 id="rotation-title">How it picks the next press</h2>
           <p class="section-lede">
-            The rotation is auto detected based on your talent points. Currently
-            BM Turret and MM are supported.
+            Spec is auto-detected from talent points — BM Turret,
+            Marksmanship, and Survival Melee. Survival Melee wins when Survival
+            has strictly the most points. Override with
+            <code>/rotator mode auto|melee|ranged</code>.
           </p>
 
           <div class="prio-grid">
@@ -258,6 +260,92 @@
                 </li>
               </ol>
             </div>
+
+            <div class="prio-col">
+              <h3>Survival Melee</h3>
+              <ol class="prio-list">
+                <li>
+                  <img src="assets/aspect-beast.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Aspect of the Beast</strong>
+                    <p>If it’s off.</p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/hunters-mark.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Hunter’s Mark</strong>
+                    <p>If it’s missing. Expose Prey needs the mark.</p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/back-out.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Back out for Sting</strong>
+                    <p>
+                      While Strider Kick’s speed is up and Serpent Sting is
+                      down.
+                    </p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/immolation-trap.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Immolation Trap</strong>
+                    <p>Held while any trap is on cooldown.</p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/mongoose-bite.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Mongoose Bite</strong>
+                    <p>Only during Expose Prey or Defensive State.</p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/strider-kick.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Strider Kick</strong>
+                    <p>Melee damage, and the speed buff for Back out.</p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/summon-hawk.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Summon Hawk</strong>
+                    <p>When higher melee presses are busy.</p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/wing-clip.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Wing Clip</strong>
+                    <p>Melee filler when nothing else is ready.</p>
+                  </div>
+                </li>
+              </ol>
+              <p class="prio-note">
+                Out of melee: Serpent Sting if it’s down, Arcane Shot,
+                Multi-Shot, then
+                <img
+                  class="prio-inline"
+                  src="assets/walk-in.png"
+                  alt=""
+                  width="64"
+                  height="64"
+                />
+                <strong>Walk in</strong>.
+                <img
+                  class="prio-inline"
+                  src="assets/raptor-strike.png"
+                  alt=""
+                  width="64"
+                  height="64"
+                />
+                <strong>Raptor Strike</strong> lives on the cooldown row —
+                usually macroed onto every button — not in the plan.
+              </p>
+            </div>
           </div>
 
           <p class="aside">
@@ -267,7 +355,7 @@
               rel="noopener noreferrer"
               >toxickevinferm BM turret guide</a
             >
-            and WoWSims.
+            and WoWSims (Survival Melee follows the Forever “Melee” preset).
           </p>
         </div>
       </section>
@@ -376,6 +464,10 @@
                 <li>Rapid Fire <em>(the buff)</em></li>
                 <li>Aspect of the Hawk</li>
                 <li>Trueshot Aura</li>
+                <li>Expose Prey <em>(Survival Melee)</em></li>
+                <li>Defensive State <em>(Survival Melee)</em></li>
+                <li>Strider Kick <em>(Survival Melee)</em></li>
+                <li>Aspect of the Beast <em>(Survival Melee)</em></li>
               </ul>
             </div>
             <div>
@@ -387,6 +479,10 @@
                 <li>Sniper Shot <em>(MM only)</em></li>
                 <li>Rapid Fire <em>(the cooldown)</em></li>
                 <li>Elune’s Light <em>(night elf)</em></li>
+                <li>
+                  Raptor Strike, Mongoose Bite, Strider Kick, Immolation Trap
+                  <em>(Survival Melee)</em>
+                </li>
               </ul>
             </div>
           </div>
