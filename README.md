@@ -68,7 +68,7 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 | `/rotator melee` | Print Survival Melee inputs: Strider Kick buff, Serpent Sting, Mongoose windows, current suggestion |
 | `/rotator mode auto\|melee\|ranged` | Survival Melee plan. `auto` (default) uses it when Survival has strictly the most points |
 | `/rotator sting [on\|off]` | Serpent Sting in the priority plan. No arg toggles. Works in combat. HUD shows a muted **STING OFF** while it is disabled. Also Esc → Options → AddOns → Rotator, Key Bindings → Rotator, or a `/rotator sting` macro |
-| `/rotator options` | Open the Rotator options panel (same as Esc → Options → AddOns → Rotator) |
+| `/rotator options` | Open the Rotator options panel (same as Esc → Options → AddOns → Rotator). Includes current/next action-bar border colors |
 | `/rotator binds` | Print action-bar keybinds for tracked spells |
 | `/rotator cdm` | Print Cooldown Manager tracked auras (Mark, Sting, Rapid Fire, Aspect, Trueshot) |
 | `/rotator test` | Show or hide the Essential Cooldowns check bar. `on` / `off` forces it |
@@ -77,6 +77,7 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 ## What it shows
 
 - **Main icon and two queue icons** — one plan (ready vs dimmed wait; red wash OOR/deadzone; blue wash OOM; action-bar keybind). Each icon is what comes after you press the one before it. A filler is left out when a higher-priority spell comes due before this one would finish. That spell is shown instead.
+- **Action-bar borders** — current press (default green) and next spell (default amber). Colors are under Esc → Options → AddOns → Rotator → Highlights.
 - **Cooldown row** — Raptor Strike (Survival Melee), Rapid Fire and Elune's Light. These never take the main icon. Keybinds included.
 - **Pre-pull** — Aspect of the Hawk → Trueshot Aura → Hunter's Mark when out of combat with a live hostile
 - **Range** — Forever Auto Shot window (8–35 yd). Label shows **DEAD ZONE** / **TOO FAR** / **MELEE** when relevant
