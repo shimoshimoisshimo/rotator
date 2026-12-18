@@ -899,24 +899,19 @@ pre code {
 
 .prio-grid {
   display: grid;
-  gap: 2.25rem;
+  grid-template-columns: 1fr;
+  gap: 2.5rem;
   margin-top: 0.75rem;
 }
 
-@media (min-width: 720px) and (max-width: 1099px) {
-  .prio-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .prio-grid .prio-col:last-child {
-    grid-column: 1 / -1;
-  }
+.prio-col {
+  padding-bottom: 2.5rem;
+  border-bottom: 1px solid var(--line);
 }
 
-@media (min-width: 1100px) {
-  .prio-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+.prio-col:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 
 .prio-col h3 {
@@ -1013,7 +1008,7 @@ pre code {
   color: var(--muted);
   font-size: 0.88rem;
   line-height: 1.45;
-  max-width: 36rem;
+  max-width: 52rem;
 }
 
 .prio-note strong {
