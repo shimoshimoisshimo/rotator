@@ -107,6 +107,119 @@ local function setTestMode(value)
   end
 end
 
+local DEFAULT_PRESS_HEX = "ff40ff66"
+local DEFAULT_NEXT_HEX = "fff2b326"
+
+local function clampByte(n)
+  n = math.floor((tonumber(n) or 0) * 255 + 0.5)
+  if n < 0 then return 0 end
+  if n > 255 then return 255 end
+  return n
+end
+
+local function colorToHex(c, fallback)
+  if type(c) ~= "table" then return fallback end
+  return string.format(
+    "%02x%02x%02x%02x",
+    clampByte(c.a ~= nil and c.a or 1),
+    clampByte(c.r),
+    clampByte(c.g),
+    clampByte(c.b)
+  )
+end
+
+local function hexToRgba(hex, fallbackHex)
+  hex = type(hex) == "string" and hex:gsub("^#", ""):lower() or ""
+  if #hex ~= 6 and #hex ~= 8 then
+    hex = fallbackHex
+  end
+  local a, r, g, b
+  if #hex == 8 then
+    a = tonumber(hex:sub(1, 2), 16)
+    r = tonumber(hex:sub(3, 4), 16)
+    g = tonumber(hex:sub(5, 6), 16)
+    b = tonumber(hex:sub(7, 8), 16)
+  else
+    a = 255
+    r = tonumber(hex:sub(1, 2), 16)
+    g = tonumber(hex:sub(3, 4), 16)
+    b = tonumber(hex:sub(5, 6), 16)
+  end
+  return (r or 255) / 255, (g or 255) / 255, (b or 255) / 255, (a or 255) / 255
+end
+
+local function getBorderHex(which)
+  local fallback = which == "next" and DEFAULT_NEXT_HEX or DEFAULT_PRESS_HEX
+  if ns.HUD and ns.HUD.GetBorderColor then
+    return colorToHex(ns.HUD.GetBorderColor(which), fallback)
+  end
+  local hud = RotatorDB and RotatorDB.hud
+  local key = which == "next" and "nextColor" or "pressColor"
+  return colorToHex(hud and hud[key], fallback)
+end
+
+local function setBorderHex(which, hex)
+  local fallback = which == "next" and DEFAULT_NEXT_HEX or DEFAULT_PRESS_HEX
+  local r, g, b, a = hexToRgba(hex, fallback)
+  if ns.HUD and ns.HUD.SetBorderColor then
+    ns.HUD.SetBorderColor(which, r, g, b, a)
+  else
+    RotatorDB = RotatorDB or {}
+    RotatorDB.hud = RotatorDB.hud or {}
+    local key = which == "next" and "nextColor" or "pressColor"
+    RotatorDB.hud[key] = { r = r, g = g, b = b, a = a }
+  end
+end
+
+local function openBorderColorPicker(which)
+  local fallback = which == "next" and DEFAULT_NEXT_HEX or DEFAULT_PRESS_HEX
+  local r, g, b, a = hexToRgba(getBorderHex(which), fallback)
+  local function apply(nr, ng, nb, na)
+    setBorderHex(which, colorToHex({ r = nr, g = ng, b = nb, a = na }, fallback))
+    Options.Refresh()
+  end
+  if ColorPickerFrame and ColorPickerFrame.SetupColorPickerAndShow then
+    ColorPickerFrame:SetupColorPickerAndShow({
+      r = r, g = g, b = b,
+      hasOpacity = true,
+      opacity = a,
+      swatchFunc = function()
+        local nr, ng, nb = ColorPickerFrame:GetColorRGB()
+        local na = ColorPickerFrame.GetColorAlpha and ColorPickerFrame:GetColorAlpha() or a
+        apply(nr, ng, nb, na)
+      end,
+      opacityFunc = function()
+        local nr, ng, nb = ColorPickerFrame:GetColorRGB()
+        local na = ColorPickerFrame.GetColorAlpha and ColorPickerFrame:GetColorAlpha() or a
+        apply(nr, ng, nb, na)
+      end,
+      cancelFunc = function()
+        local pr, pg, pb, pa = r, g, b, a
+        if ColorPickerFrame.GetPreviousValues then
+          pr, pg, pb, pa = ColorPickerFrame:GetPreviousValues()
+        end
+        apply(pr or r, pg or g, pb or b, pa or a)
+      end,
+    })
+    return
+  end
+  if ColorPickerFrame and ColorPicker_Show then
+    ColorPickerFrame.hasOpacity = true
+    ColorPickerFrame.opacity = 1 - a
+    ColorPickerFrame.func = function()
+      local nr, ng, nb = ColorPickerFrame:GetColorRGB()
+      local na = 1 - (OpacitySliderFrame and OpacitySliderFrame:GetValue() or 0)
+      apply(nr, ng, nb, na)
+    end
+    ColorPickerFrame.opacityFunc = ColorPickerFrame.func
+    ColorPickerFrame.cancelFunc = function()
+      apply(r, g, b, a)
+    end
+    ColorPickerFrame:SetColorRGB(r, g, b)
+    ColorPicker_Show(ColorPickerFrame)
+  end
+end
+
 local function modeOptions()
   local container = Settings.CreateControlTextContainer()
   container:Add("auto", "Auto (Survival most points → melee)")
@@ -123,6 +236,8 @@ function Options.Refresh()
     pcall(Settings.NotifyUpdate, "Rotator_HudLocked")
     pcall(Settings.NotifyUpdate, "Rotator_HudScale")
     pcall(Settings.NotifyUpdate, "Rotator_TestMode")
+    pcall(Settings.NotifyUpdate, "Rotator_PressBorderColor")
+    pcall(Settings.NotifyUpdate, "Rotator_NextBorderColor")
   end
   if stingSetting and stingSetting.SetValue and stingSetting.GetValue then
     local cur = getTrackSting()
@@ -236,6 +351,67 @@ function Options.Init()
           print("|cff00ff00Rotator:|r HUD reset")
         end,
         "Default position, scale, and lock. Same as /rotator reset.",
+        true
+      ))
+    end)
+  end
+
+  section("Highlights")
+  local function addBorderColor(which, variable, label, tooltip, defaultHex)
+    local getValue = function()
+      return getBorderHex(which)
+    end
+    local setValue = function(value)
+      setBorderHex(which, value)
+    end
+    if Settings.CreateColorSwatch then
+      local setting = Settings.RegisterProxySetting(
+        cat, variable, varTypeString(), label, defaultHex,
+        getValue, setValue
+      )
+      Settings.CreateColorSwatch(cat, setting, tooltip)
+      return
+    end
+    if layout and layout.AddInitializer and CreateSettingsButtonInitializer then
+      pcall(function()
+        layout:AddInitializer(CreateSettingsButtonInitializer(
+          label,
+          "Color",
+          function()
+            openBorderColorPicker(which)
+          end,
+          tooltip,
+          true
+        ))
+      end)
+    end
+  end
+  addBorderColor(
+    "press",
+    "Rotator_PressBorderColor",
+    "Current action border",
+    "Color of the action-bar border on the spell to press now. Default green.",
+    DEFAULT_PRESS_HEX
+  )
+  addBorderColor(
+    "next",
+    "Rotator_NextBorderColor",
+    "Next action border",
+    "Color of the action-bar border on the following spell. Default amber.",
+    DEFAULT_NEXT_HEX
+  )
+  if layout and layout.AddInitializer and CreateSettingsButtonInitializer then
+    pcall(function()
+      layout:AddInitializer(CreateSettingsButtonInitializer(
+        "Border colors",
+        "Defaults",
+        function()
+          setBorderHex("press", DEFAULT_PRESS_HEX)
+          setBorderHex("next", DEFAULT_NEXT_HEX)
+          Options.Refresh()
+          print("|cff00ff00Rotator:|r border colors reset")
+        end,
+        "Restore the default green current border and amber next border.",
         true
       ))
     end)

@@ -527,7 +527,8 @@ pre code {
   object-fit: cover;
 }
 
-.bar-btn.is-press {
+.bar-btn.is-press,
+.bar-btn.is-next {
   overflow: visible;
 }
 
@@ -539,6 +540,11 @@ pre code {
   box-shadow: 0 0 14px rgba(45, 255, 102, 0.4);
   animation: press-glow 2s ease-in-out infinite;
   pointer-events: none;
+}
+
+.bar-rim.next {
+  border-color: var(--amber);
+  box-shadow: 0 0 14px rgba(240, 179, 38, 0.4);
 }
 
 .track-mock {

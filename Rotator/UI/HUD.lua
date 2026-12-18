@@ -19,6 +19,22 @@ local RANGE_LABEL = {
   melee = "MELEE",
 }
 
+local DEFAULT_PRESS_COLOR = { r = 0.25, g = 1, b = 0.4, a = 1 }
+local DEFAULT_NEXT_COLOR = { r = 0.95, g = 0.7, b = 0.15, a = 1 }
+
+local function copyColor(c, default)
+  default = default or DEFAULT_PRESS_COLOR
+  if type(c) ~= "table" then
+    return { r = default.r, g = default.g, b = default.b, a = default.a }
+  end
+  return {
+    r = type(c.r) == "number" and c.r or default.r,
+    g = type(c.g) == "number" and c.g or default.g,
+    b = type(c.b) == "number" and c.b or default.b,
+    a = type(c.a) == "number" and c.a or default.a,
+  }
+end
+
 local function db()
   RotatorDB = RotatorDB or {}
   RotatorDB.hud = RotatorDB.hud or {
@@ -29,7 +45,14 @@ local function db()
     scale = 1,
     locked = true,
   }
-  return RotatorDB.hud
+  local hud = RotatorDB.hud
+  if type(hud.pressColor) ~= "table" then
+    hud.pressColor = copyColor(nil, DEFAULT_PRESS_COLOR)
+  end
+  if type(hud.nextColor) ~= "table" then
+    hud.nextColor = copyColor(nil, DEFAULT_NEXT_COLOR)
+  end
+  return hud
 end
 
 local MOVE_LABEL = {
@@ -334,6 +357,9 @@ local highlightDebug = "bar idle"
 local pressKey
 local pressBorders = {}
 local pressBorderUsed = {}
+local nextBorders = {}
+local nextBorderUsed = {}
+local nextKey = nil
 
 local function isSecret(v)
   if issecretvalue then
@@ -729,14 +755,33 @@ local function buttonLabel(button)
   return "button"
 end
 
--- Thin edge only, same as the tracking highlight. A fill or spell-alert glow
--- covers the icon, so the press mark does not use those.
-local function makePressBorder(parent)
+local function borderColor(which)
+  local hud = db()
+  if which == "next" then
+    return copyColor(hud.nextColor, DEFAULT_NEXT_COLOR)
+  end
+  return copyColor(hud.pressColor, DEFAULT_PRESS_COLOR)
+end
+
+local function tintBorder(mark, which)
+  if not mark or not mark.edges then return end
+  local c = borderColor(which)
+  for i = 1, #mark.edges do
+    mark.edges[i]:SetColorTexture(c.r, c.g, c.b, c.a)
+  end
+end
+
+-- Thin edge only. A fill or spell-alert glow covers the icon, so bar marks
+-- do not use those. which = "press" (current) or "next" (queue).
+local function makeEdgeBorder(parent, which)
+  local c = borderColor(which)
   local frame = CreateFrame("Frame", nil, parent)
   silence(frame)
+  local edges = {}
   local function edge()
     local tex = frame:CreateTexture(nil, "OVERLAY")
-    tex:SetColorTexture(0.25, 1, 0.4, 1)
+    tex:SetColorTexture(c.r, c.g, c.b, c.a)
+    edges[#edges + 1] = tex
     return tex
   end
   local thickness = 2
@@ -756,16 +801,18 @@ local function makePressBorder(parent)
   right:SetPoint("TOPRIGHT", 0, -thickness)
   right:SetPoint("BOTTOMRIGHT", 0, thickness)
   right:SetWidth(thickness)
-  return { frame = frame, floating = parent == UIParent }
+  return { frame = frame, floating = parent == UIParent, edges = edges, which = which }
 end
 
-local function placePressBorder(button)
-  local mark = pressBorders[button]
+local function placeEdgeBorder(store, used, button, which)
+  local mark = store[button]
   if not mark then
-    local ok, created = pcall(makePressBorder, UIParent)
+    local ok, created = pcall(makeEdgeBorder, UIParent, which)
     if not ok or not created then return false end
     mark = created
-    pressBorders[button] = mark
+    store[button] = mark
+  else
+    tintBorder(mark, which)
   end
   local placed = pcall(function()
     local w = plainNumber(button.GetWidth and button:GetWidth()) or 36
@@ -774,12 +821,14 @@ local function placePressBorder(button)
     frame:ClearAllPoints()
     if frame:GetParent() ~= UIParent then frame:SetParent(UIParent) end
     frame:SetFrameStrata("HIGH")
+    -- Next sits under press when both would claim the same button.
+    frame:SetFrameLevel(which == "press" and 10 or 5)
     frame:SetPoint("CENTER", button, "CENTER", 0, 0)
     frame:SetSize(w, h)
     frame:Show()
   end)
   if not placed then return false end
-  pressBorderUsed[button] = true
+  used[button] = true
   return true
 end
 
@@ -788,18 +837,60 @@ local function paintPress(spellKey, labels)
   local buttons = actionButtons()
   for i = 1, #buttons do
     local button = buttons[i]
-    if buttonMatches(button, spellKey) and placePressBorder(button) then
+    if buttonMatches(button, spellKey) and placeEdgeBorder(pressBorders, pressBorderUsed, button, "press") then
       if labels then labels[#labels + 1] = buttonLabel(button) end
     end
   end
 end
 
-local function finishPressBorders()
-  for button, mark in pairs(pressBorders) do
-    if not pressBorderUsed[button] and mark.frame then
+local function paintNext(spellKey)
+  if not spellKey or spellKey == pressKey then return end
+  local buttons = actionButtons()
+  for i = 1, #buttons do
+    local button = buttons[i]
+    -- Skip buttons that already show the current press.
+    if buttonMatches(button, spellKey) and not pressBorderUsed[button] then
+      placeEdgeBorder(nextBorders, nextBorderUsed, button, "next")
+    end
+  end
+end
+
+local function finishEdgeBorders(store, used)
+  for button, mark in pairs(store) do
+    if not used[button] and mark.frame then
       mark.frame:Hide()
     end
   end
+end
+
+local function finishPressBorders()
+  finishEdgeBorders(pressBorders, pressBorderUsed)
+end
+
+local function finishNextBorders()
+  finishEdgeBorders(nextBorders, nextBorderUsed)
+end
+
+local function clearNextBorderUsed()
+  for button in pairs(nextBorderUsed) do
+    nextBorderUsed[button] = nil
+  end
+end
+
+function HUD.GetBorderColor(which)
+  return borderColor(which == "next" and "next" or "press")
+end
+
+function HUD.SetBorderColor(which, r, g, b, a)
+  local hud = db()
+  local key = which == "next" and "nextColor" or "pressColor"
+  local fallback = which == "next" and DEFAULT_NEXT_COLOR or DEFAULT_PRESS_COLOR
+  hud[key] = copyColor({ r = r, g = g, b = b, a = a }, fallback)
+  local store = which == "next" and nextBorders or pressBorders
+  for _, mark in pairs(store) do
+    tintBorder(mark, which == "next" and "next" or "press")
+  end
+  if HUD.Refresh then HUD.Refresh() end
 end
 
 local function updateTrackBorders(spellKey)
@@ -812,6 +903,7 @@ local function updateTrackBorders(spellKey)
   for button in pairs(pressBorderUsed) do
     pressBorderUsed[button] = nil
   end
+  clearNextBorderUsed()
   for _, mark in pairs(trackClips) do
     if mark.frame then mark.frame:Hide() end
   end
@@ -826,7 +918,9 @@ local function updateTrackBorders(spellKey)
     end
   end
   paintPress(pressKey, labels)
+  paintNext(nextKey)
   finishPressBorders()
+  finishNextBorders()
   for button, mark in pairs(trackBorders) do
     if not trackBorderUsed[button] then
       hideTrackMark(mark)
@@ -1043,6 +1137,7 @@ local function applySecretMarks(snap)
   for button in pairs(pressBorderUsed) do
     pressBorderUsed[button] = nil
   end
+  clearNextBorderUsed()
   local labels = {}
   local tried = 0
   if snap and snap.show and isSecret(snap.typeId) then
@@ -1067,7 +1162,9 @@ local function applySecretMarks(snap)
     end
   end
   paintPress(pressKey)
+  paintNext(nextKey)
   finishPressBorders()
+  finishNextBorders()
   for button, mark in pairs(trackBorders) do
     if not trackBorderUsed[button] then
       hideTrackMark(mark)
@@ -1317,6 +1414,7 @@ function HUD.Refresh()
   if not shouldShow() then
     root:Hide()
     pressKey = nil
+    nextKey = nil
     updateTrackBorders(nil)
     return
   end
@@ -1329,9 +1427,10 @@ function HUD.Refresh()
 
   -- Pre-pull overrides main icon when out of combat.
   local pre = prepullHint()
-  -- Green action-bar ring for the press only. Waiting, amber, and the two
-  -- queue icons stay unmarked, and so does the spell shown during a cast.
+  -- Action-bar rings: press (current) and next (queue). Waiting/amber HUD
+  -- washes stay on the HUD icons; the spell shown during a cast is unmarked.
   pressKey = nil
+  nextKey = nil
   if pre then
     if not spellOutOfRange(s, pre) then pressKey = pre end
   elseif sug and sug.ready and not sug.expiring and not sug.outOfRange and not sug.duringCast
@@ -1357,6 +1456,7 @@ function HUD.Refresh()
       Priority.applyCast(sim, pre, now, now)
     end
     queue = Priority.queue(sim, now + (sim.timings and sim.timings.gcd or 1.5), 2)
+    nextKey = queue and queue[1] and queue[1].key
     for i = 1, 2 do
       local q = queue and queue[i]
       setQueueIcon(queueBtns[i], q and q.key, q and q.outOfRange, q and q.expiring, q and q.expiresIn, s, now)
@@ -1378,6 +1478,7 @@ function HUD.Refresh()
       clearWashes(mainBtn)
       mainBtn:Hide()
     end
+    nextKey = queue and queue[2] and queue[2].key
     for i = 1, 2 do
       local q = queue and queue[i + 1]
       setQueueIcon(queueBtns[i], q and q.key, q and q.outOfRange, q and q.expiring, q and q.expiresIn, s, now)
