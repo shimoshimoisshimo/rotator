@@ -157,7 +157,12 @@ local function publish(cid, spellID)
     return
   end
   if not key or not Data.COOLDOWN_FIELDS[key] or type(entry) ~= "table" then return end
-  if type(entry.readyAt) ~= "number" or type(entry.at) ~= "number" then return end
+  -- OnCooldown without a duration must not leave a prior Available in byKey;
+  -- that made rotational shots look ready and blocked Sniper filler.
+  if type(entry.readyAt) ~= "number" or type(entry.at) ~= "number" then
+    if entry.state == "cooling" then byKey[key] = nil end
+    return
+  end
   byKey[key] = { readyAt = entry.readyAt, at = entry.at }
 end
 

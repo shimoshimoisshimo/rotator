@@ -201,8 +201,25 @@ ownReadyAt = function(state, key, now)
   if type(castAt) == "number" and alert.readyAt <= alert.at + 0.05 and castAt >= alert.at - 0.05 then
     return castReady
   end
+  -- Available (readyAt ≈ at) that fires too soon after a press is stale: Essential
+  -- Cooldowns can leave Available when OnCooldown never published. A later Available
+  -- still beats the cast clock (talent-shortened CDs). Finished OnCooldown countdowns
+  -- (readyAt well after at) are unchanged.
+  local function earlyAvailableIgnored()
+    if alert.readyAt > alert.at + 0.05 then return false end
+    if type(castAt) ~= "number" or castReady <= now + 0.05 then return false end
+    local field = Data.COOLDOWN_FIELDS and Data.COOLDOWN_FIELDS[key]
+    local cd = field and (timings(state)[field] or (Data.DEFAULTS and Data.DEFAULTS[field]))
+    if type(cd) ~= "number" then cd = 6 end
+    local earliest = castAt + math.min(1.6, cd * 0.4)
+    return alert.at < earliest - 0.0001
+  end
+
   if not isSharedShot(key) then
     if alertLooksStale(state, key, castReady, alert, now, castAt) then
+      return castReady
+    end
+    if earlyAvailableIgnored() then
       return castReady
     end
     return alert.readyAt
@@ -219,7 +236,7 @@ ownReadyAt = function(state, key, now)
     if multiAt then otherReady = multiAt + (t.multi_cd or 10) end
   end
   local alertReady = alert.readyAt
-  if alertLooksStale(state, key, castReady, alert, now, castAt) then
+  if alertLooksStale(state, key, castReady, alert, now, castAt) or earlyAvailableIgnored() then
     alertReady = castReady
   end
   if alertReady > otherReady then return alertReady end
