@@ -124,9 +124,30 @@ local function durationFor(spellID)
   return nil
 end
 
+local trapByID = {}
+
+local function isOtherTrap(spellID)
+  if not spellID or not C_Spell or not C_Spell.GetSpellName then return false end
+  local ok, name = pcall(C_Spell.GetSpellName, spellID)
+  return ok and not isSecret(name) and Data.IsOtherTrapName(name)
+end
+
 local function publish(cid, spellID)
   local entry = alerts[cid]
   local key = spellID and Data.KeyFromSpellID(spellID)
+  -- Freezing / Frost / Explosive Trap on Essential Cooldowns: kept by spell id
+  -- so Immolation Trap can wait for them.
+  if not key and type(entry) == "table" and type(entry.at) == "number" and isOtherTrap(spellID) then
+    local readyAt = entry.readyAt
+    if type(readyAt) ~= "number" then
+      local learned = RotatorDB and RotatorDB.learned or {}
+      local shared = learned.trap_shared_cd
+      readyAt = entry.at + ((type(shared) == "number" and shared > 1.6) and shared
+        or learned.immolation_trap_cd or Data.DEFAULTS.immolation_trap_cd)
+    end
+    trapByID[spellID] = { readyAt = readyAt, at = entry.at }
+    return
+  end
   if not key or not Data.COOLDOWN_FIELDS[key] or type(entry) ~= "table" then return end
   if type(entry.readyAt) ~= "number" or type(entry.at) ~= "number" then return end
   byKey[key] = { readyAt = entry.readyAt, at = entry.at }
@@ -137,6 +158,15 @@ function TestMode.Snapshot()
   local out = {}
   for key, alert in pairs(byKey) do
     out[key] = { readyAt = alert.readyAt, at = alert.at }
+  end
+  return out
+end
+
+--- Other traps' Essential Cooldowns alerts: spell id -> { readyAt, at }.
+function TestMode.TrapSnapshot()
+  local out = {}
+  for id, alert in pairs(trapByID) do
+    out[id] = { readyAt = alert.readyAt, at = alert.at }
   end
   return out
 end

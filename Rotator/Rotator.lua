@@ -123,6 +123,8 @@ local function printHelp()
   print("  /rotator range    — debug Auto Shot / deadzone / per-spell range")
   print("  /rotator binds    — debug action-bar keybinds for tracked spells")
   print("  /rotator spec     — debug talent points and Marksmanship vs BM")
+  print("  /rotator melee    — debug Survival Melee inputs (Strider Kick, Sting, Mongoose)")
+  print("  /rotator mode [auto|melee|ranged] — Survival melee plan; auto = Survival has the most points")
   print("  /rotator track    — debug tracking vs the target's creature type")
   print("  /rotator macro    — pick up RotTrack; shift|ctrl|alt <type> sets a modifier")
   print("  /rotator test     — Essential Cooldowns countdown bar")
@@ -170,6 +172,16 @@ local function onSlash(msg)
     else
       print("|cff00ff00Rotator:|r State not ready")
     end
+  elseif cmd == "melee" then
+    if ns.State and ns.State.DebugMelee then
+      if ns.CDM and ns.CDM.RefreshCache then ns.CDM.RefreshCache() end
+      print("|cff00ff00Rotator melee debug:|r")
+      for _, line in ipairs(ns.State.DebugMelee()) do
+        print("  " .. line)
+      end
+    else
+      print("|cff00ff00Rotator:|r State not ready")
+    end
   elseif cmd == "cdm" then
     if ns.CDM and ns.CDM.Debug then
       ns.CDM.RefreshCache()
@@ -190,6 +202,20 @@ local function onSlash(msg)
       if ns.HUD then ns.HUD.Refresh() end
     else
       print("|cff00ff00Rotator:|r Range module not ready")
+    end
+  elseif cmd == "mode" then
+    local want = (rest or ""):lower()
+    if ns.State and ns.State.SetMode then
+      if want ~= "" and want ~= "auto" and want ~= "melee" and want ~= "ranged" then
+        print("|cff00ff00Rotator:|r /rotator mode auto | melee | ranged")
+      else
+        if want == "" then want = (RotatorDB and RotatorDB.mode) or "auto" end
+        local mode, melee = ns.State.SetMode(want)
+        print("|cff00ff00Rotator:|r mode " .. mode .. " (" .. (melee and "melee" or "ranged") .. " plan)")
+        if ns.HUD then ns.HUD.Refresh() end
+      end
+    else
+      print("|cff00ff00Rotator:|r State not ready")
     end
   elseif cmd == "spec" then
     if ns.State and ns.State.DebugSpec then

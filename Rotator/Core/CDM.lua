@@ -14,6 +14,9 @@ local BUFF_VIEWERS = { "BuffBarCooldownViewer", "BuffIconCooldownViewer" }
 local cooldownIDCache = {}
 local cacheAt = {}
 local RESCAN = 5
+-- A found entry is rescanned less often. A spell on both Essential Cooldowns and
+-- Tracked Bars (Strider Kick) can be found by its cooldown before its bar exists.
+local RESCAN_FOUND = 30
 
 local function isSecret(v)
   if issecretvalue then
@@ -39,6 +42,13 @@ local function wantSpellIDs(key)
   if key == Data.SPELLS.RAPID_FIRE then
     return { [Data.SPELL_IDS.rapid_fire] = true }
   end
+  -- Survival melee: Aspect of the Beast ranks, and the single-id buffs
+  -- (Expose Prey, Defensive State, Strider Kick's speed).
+  if Data.RANK_IDS and Data.RANK_IDS[key] then
+    return Data.RANK_IDS[key]
+  end
+  local id = Data.SPELL_IDS and Data.SPELL_IDS[key]
+  if id then return { [id] = true } end
   return nil
 end
 
@@ -87,9 +97,9 @@ local function resolveCooldownIDs(key)
   if cooldownIDCache[key] and (now - (cacheAt[key] or 0)) < RESCAN then
     return cooldownIDCache[key]
   end
-  -- Always re-resolve empty caches on the interval so mid-session CDM edits are seen.
-  if cooldownIDCache[key] and next(cooldownIDCache[key]) then
-    cacheAt[key] = now
+  -- Empty caches re-resolve every RESCAN; found ones every RESCAN_FOUND, so a
+  -- bar added mid-session (or after the cooldown entry) is still picked up.
+  if cooldownIDCache[key] and next(cooldownIDCache[key]) and (now - (cacheAt[key] or 0)) < RESCAN_FOUND then
     return cooldownIDCache[key]
   end
 
@@ -178,6 +188,10 @@ function CDM.Debug()
     Data.SPELLS.TRUESHOT,
     Data.SPELLS.ASPECT_HAWK,
     Data.SPELLS.RAPID_FIRE,
+    Data.SPELLS.ASPECT_BEAST,
+    Data.SPELLS.EXPOSE_PREY,
+    Data.SPELLS.DEFENSIVE_STATE,
+    Data.SPELLS.STRIDER_KICK,
   }) do
     local ids = resolveCooldownIDs(key)
     local n = 0

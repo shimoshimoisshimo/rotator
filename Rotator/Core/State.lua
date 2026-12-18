@@ -34,6 +34,17 @@ local state = {
   hasBestialWrath = true,
   hasSniper = false,
   spec = "bm", -- "mm" when Marksmanship has the most talent points
+  melee = false, -- Survival melee plan (/rotator mode, or auto when Survival has the most points)
+  hasRaptor = true,
+  hasMongoose = true,
+  hasWingClip = true,
+  hasStriderKick = true,
+  hasImmolationTrap = true,
+  hasAspectBeast = true,
+  aspectBeastActive = nil, -- nil = buffs unreadable; only false prompts
+  raptorQueued = false, -- Raptor Strike pressed, waiting for the next swing
+  striderUntil = 0, -- Strider Kick speed buff from the cast, when the bar cannot be read
+  mongooseUsable = nil, -- client's own usable flag for Mongoose Bite, when readable
   talentPoints = {}, -- bm / mm / sv, filled when the client can be read
   hasRapidFire = true,
   hasElunesLight = true, -- night elf racial; cleared if the spell is not known
@@ -102,6 +113,9 @@ local function resolveSpellKey(spellID)
       end
       if Data.IsAspectName(name) then
         return "aspect_other"
+      end
+      if Data.IsOtherTrapName(name) then
+        return "trap_other"
       end
       local lower = name:lower()
       if lower:find("summon hawk", 1, true) or (lower:find("hawk", 1, true) and not lower:find("aspect", 1, true)) then
@@ -196,7 +210,109 @@ local function trackedAura(key)
   return nil
 end
 
+local beastIcon
+
+local function auraIsAspectBeast(name, icon, spellId)
+  if type(spellId) == "number" and not isSecret(spellId) and Data.ASPECT_BEAST_IDS[spellId] then
+    return true
+  end
+  if type(name) == "string" and not isSecret(name) then
+    local lower = name:lower()
+    if lower:find("aspect of the beast", 1, true) then return true end
+  end
+  if icon ~= nil and not isSecret(icon) then
+    if beastIcon == nil and C_Spell and C_Spell.GetSpellTexture then
+      local ok, tex = pcall(C_Spell.GetSpellTexture, Data.SPELL_NAMES.aspect_beast)
+      if not ok or not tex or isSecret(tex) then
+        ok, tex = pcall(C_Spell.GetSpellTexture, Data.SPELL_IDS.aspect_beast)
+      end
+      if ok and tex and not isSecret(tex) then beastIcon = tex end
+    end
+    if beastIcon ~= nil and icon == beastIcon then return true end
+  end
+  return false
+end
+
+--- Look at the player's buffs. true = Aspect of the Beast is on, false = the
+--- buffs were readable and it is not there, nil = could not read them.
+local function hasAspectBeastBuff()
+  local readable = false
+  local getBuff = C_UnitAuras and (C_UnitAuras.GetBuffDataByIndex or C_UnitAuras.GetAuraDataByIndex)
+  if getBuff then
+    for i = 1, 40 do
+      local ok, aura = pcall(getBuff, "player", i, "HELPFUL")
+      if ok then
+        if not aura then break end
+        if not isSecret(aura) then
+          readable = true
+          local okF, name, icon, id = pcall(function() return aura.name, aura.icon, aura.spellId or aura.spellID end)
+          if okF and auraIsAspectBeast(name, icon, id) then return true end
+        end
+      end
+    end
+  end
+  if UnitBuff then
+    for i = 1, 40 do
+      local ok, name, icon, _, _, _, _, _, _, id = pcall(UnitBuff, "player", i)
+      if ok then
+        if name == nil then break end
+        if not isSecret(name) then
+          readable = true
+          if auraIsAspectBeast(name, icon, id) then return true end
+        end
+      end
+    end
+  end
+  if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+    for id in pairs(Data.ASPECT_BEAST_IDS) do
+      local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
+      if ok and aura and not isSecret(aura) then return true end
+    end
+  end
+  if readable then return false end
+  return nil
+end
+
+--- Names of the player's readable buffs, for /rotator melee.
+local function buffNames()
+  local names = {}
+  local getBuff = C_UnitAuras and (C_UnitAuras.GetBuffDataByIndex or C_UnitAuras.GetAuraDataByIndex)
+  for i = 1, 40 do
+    local name
+    if getBuff then
+      local ok, aura = pcall(getBuff, "player", i, "HELPFUL")
+      if not ok or not aura then break end
+      if isSecret(aura) then name = "?" else
+        local okN, n, id = pcall(function() return aura.name, aura.spellId end)
+        name = (okN and not isSecret(n) and tostring(n) or "?") .. (okN and id and not isSecret(id) and ("#" .. tostring(id)) or "")
+      end
+    elseif UnitBuff then
+      local ok, n = pcall(UnitBuff, "player", i)
+      if not ok or n == nil then break end
+      name = isSecret(n) and "?" or tostring(n)
+    else
+      break
+    end
+    names[#names + 1] = name
+  end
+  return #names > 0 and table.concat(names, ", ") or "(none readable)"
+end
+
+local function refreshAspectBeast()
+  -- Ask the buffs every time. Only a readable "not there" prompts the aspect;
+  -- unreadable buffs (combat secrets) leave the last answer, never a prompt.
+  local found = hasAspectBeastBuff()
+  if found ~= nil then
+    state.aspectBeastActive = found
+  elseif trackedAura(SPELLS.ASPECT_BEAST) == true then
+    state.aspectBeastActive = true
+  elseif state.aspectBeastActive == false then
+    state.aspectBeastActive = nil
+  end
+end
+
 local function refreshAspectHawk()
+  refreshAspectBeast()
   -- Aspect of the Hawk is a tracked buff.
   local tracked = trackedAura(SPELLS.ASPECT_HAWK)
   if tracked ~= nil then
@@ -444,6 +560,19 @@ local function refreshSpec()
   end
 end
 
+--- true when the spellbook resolves this name (any rank), else nil.
+local function knownByName(name)
+  if type(name) ~= "string" then return nil end
+  if C_Spell and C_Spell.GetSpellInfo then
+    local ok, info = pcall(C_Spell.GetSpellInfo, name)
+    if ok and type(info) == "table" and not isSecret(info) then
+      local id = info.spellID
+      if type(id) == "number" and not isSecret(id) and spellKnown(id) == true then return true end
+    end
+  end
+  return nil
+end
+
 local function refreshKnownSpells()
   local sniper = playerKnowsAny(Data.SNIPER_IDS)
   if sniper ~= nil then state.hasSniper = sniper end
@@ -455,6 +584,91 @@ local function refreshKnownSpells()
   if trueshot ~= nil then state.hasTrueshot = trueshot end
   local elune = spellKnown(Data.SPELL_IDS.elunes_light)
   if elune ~= nil then state.hasElunesLight = elune end
+  local melee = {
+    hasRaptor = Data.RAPTOR_IDS,
+    hasMongoose = Data.MONGOOSE_IDS,
+    hasWingClip = Data.WING_CLIP_IDS,
+    hasImmolationTrap = Data.IMMOLATION_TRAP_IDS,
+    hasAspectBeast = Data.ASPECT_BEAST_IDS,
+    hasStriderKick = { [Data.SPELL_IDS.strider_kick] = true },
+  }
+  local names = {
+    hasRaptor = Data.SPELL_NAMES.raptor,
+    hasMongoose = Data.SPELL_NAMES.mongoose,
+    hasWingClip = Data.SPELL_NAMES.wing_clip,
+    hasImmolationTrap = Data.SPELL_NAMES.immolation_trap,
+    hasAspectBeast = Data.SPELL_NAMES.aspect_beast,
+    hasStriderKick = Data.SPELL_NAMES.strider_kick,
+  }
+  for field, ids in pairs(melee) do
+    local known = playerKnowsAny(ids)
+    -- A rank id missing from the list must not hide the spell: ask by name too.
+    if known ~= true and knownByName(names[field]) then known = true end
+    if known ~= nil then state[field] = known end
+  end
+end
+
+--- "auto" (default), "melee" or "ranged". Auto picks melee when Survival has the most points.
+local function modeSetting()
+  local mode = RotatorDB and RotatorDB.mode
+  if mode == "melee" or mode == "ranged" then return mode end
+  return "auto"
+end
+
+local function refreshMode()
+  local mode = modeSetting()
+  if mode == "melee" then
+    state.melee = true
+  elseif mode == "ranged" then
+    state.melee = false
+  else
+    local p = state.talentPoints or {}
+    local sv, bm, mm = p.sv or 0, p.bm or 0, p.mm or 0
+    state.melee = sv > bm and sv > mm
+  end
+end
+
+--- Every input to the melee plan's Back out / Mongoose decisions.
+function State.DebugMelee()
+  local now = GetTime and GetTime() or 0
+  local s = State.Get()
+  local cdm = s.cdm or {}
+  local range = s.range or {}
+  local guid = s.targetGUID
+  local stingExp = guid and s.debuffs[guid] and s.debuffs[guid][SPELLS.STING]
+  local lines = {
+    "melee plan=" .. tostring(s.melee) .. "  band=" .. tostring(range.band) .. "  meleeCheck=" .. tostring(range.melee),
+    "Strider Kick buff: bar=" .. tostring(CDM and CDM.IsTrackedAuraActive and CDM.IsTrackedAuraActive(SPELLS.STRIDER_KICK))
+      .. "  used=" .. tostring(cdm[SPELLS.STRIDER_KICK])
+      .. "  castWindow=" .. string.format("%.1f", math.max(0, (s.striderUntil or 0) - now)) .. "s",
+    "Serpent Sting: bar=" .. tostring(cdm[SPELLS.STING])
+      .. "  timer=" .. (type(stingExp) == "number" and string.format("%.1f", stingExp - now) .. "s" or "none")
+      .. "  noMana=" .. tostring(s.oom and s.oom[SPELLS.STING])
+      .. "  immune=" .. tostring(Priority.stingIsImmune(s)),
+    "Mongoose: exposePrey=" .. tostring(cdm[SPELLS.EXPOSE_PREY]) .. "  defensiveState=" .. tostring(cdm[SPELLS.DEFENSIVE_STATE])
+      .. "  usable=" .. tostring(s.mongooseUsable),
+    "Raptor queued=" .. tostring(s.raptorQueued),
+    "Hunter's Mark on target: " .. tostring(s.markOnTarget) .. "  (nil = target debuffs unreadable)",
+    "Traps: other traps cooling for "
+      .. string.format("%.1f", math.max(0, (s.otherTrapUntil or 0) - now)) .. "s",
+    "Aspect of the Beast: known=" .. tostring(s.hasAspectBeast) .. "  active=" .. tostring(s.aspectBeastActive)
+      .. "  bar=" .. tostring(CDM and CDM.IsTrackedAuraActive and CDM.IsTrackedAuraActive(SPELLS.ASPECT_BEAST)),
+    "Buff check: " .. tostring(hasAspectBeastBuff()) .. "  buffs: " .. buffNames(),
+  }
+  local sug = Priority.evaluate(s, now)
+  lines[#lines + 1] = "now suggesting: " .. tostring(sug and sug.key)
+  return lines
+end
+
+function State.SetMode(mode)
+  RotatorDB = RotatorDB or {}
+  if mode == "melee" or mode == "ranged" then
+    RotatorDB.mode = mode
+  else
+    RotatorDB.mode = nil
+  end
+  refreshMode()
+  return modeSetting(), state.melee
 end
 
 local function refreshRapidFire(now)
@@ -477,6 +691,7 @@ end
 local function refreshTrueshot()
   refreshKnownSpells()
   refreshSpec()
+  refreshMode()
   -- Trueshot Aura is a tracked bar.
   local tracked = trackedAura(SPELLS.TRUESHOT)
   if tracked ~= nil then
@@ -527,6 +742,7 @@ function State.DebugSpec()
   local pts = state.talentPoints or {}
   return {
     "spec=" .. tostring(state.spec),
+    "mode=" .. modeSetting() .. " melee=" .. tostring(state.melee),
     "points bm=" .. tostring(pts.bm) .. " mm=" .. tostring(pts.mm) .. " sv=" .. tostring(pts.sv),
     "hasSniper=" .. tostring(state.hasSniper),
     "hasBestialWrath=" .. tostring(state.hasBestialWrath),
@@ -560,6 +776,9 @@ local function learnCooldown(key, spellID)
     RotatorDB.learned.rapid_fire_cd = duration
   elseif key == SPELLS.ELUNES_LIGHT then
     RotatorDB.learned.elunes_light_cd = duration
+  elseif Data.MELEE_RANGE[key] or key == SPELLS.IMMOLATION_TRAP then
+    local field = Data.COOLDOWN_FIELDS[key]
+    if field then RotatorDB.learned[field] = duration end
   end
   mergeTimings()
 end
@@ -585,6 +804,10 @@ local function tooltipSpellRows()
     { field = "bestial_wrath_cd", ids = { Data.SPELL_IDS.bestial_wrath } },
     { field = "rapid_fire_cd", ids = { Data.SPELL_IDS.rapid_fire } },
     { field = "elunes_light_cd", ids = { Data.SPELL_IDS.elunes_light } },
+    { field = "raptor_cd", ids = sortedIds(Data.RAPTOR_IDS) },
+    { field = "mongoose_cd", ids = sortedIds(Data.MONGOOSE_IDS) },
+    { field = "strider_kick_cd", ids = { Data.SPELL_IDS.strider_kick } },
+    { field = "immolation_trap_cd", ids = sortedIds(Data.IMMOLATION_TRAP_IDS) },
   }
 end
 
@@ -720,15 +943,137 @@ local function syncHawks(now)
   state.hawks = Hawks.snapshot(tracker, now)
 end
 
+local function auraIsMark(name, spellId)
+  if type(spellId) == "number" and not isSecret(spellId) and Data.MARK_IDS[spellId] then return true end
+  return type(name) == "string" and not isSecret(name)
+    and name:lower() == Data.SPELL_NAMES.mark:lower()
+end
+
+--- Hunter's Mark on the current target: true / false when its debuffs were
+--- readable, nil when there is no target or they are hidden.
+local function readTargetMark()
+  if not UnitExists or not UnitExists("target") then return nil end
+  local readable = false
+  local getDebuff = C_UnitAuras and (C_UnitAuras.GetDebuffDataByIndex or C_UnitAuras.GetAuraDataByIndex)
+  if getDebuff then
+    for i = 1, 40 do
+      local ok, aura = pcall(getDebuff, "target", i, "HARMFUL")
+      if ok then
+        -- An empty slot is an answer too: no more debuffs on the target.
+        if not aura then readable = true; break end
+        if not isSecret(aura) then
+          local okF, name, id = pcall(function() return aura.name, aura.spellId or aura.spellID end)
+          if okF then
+            readable = true
+            if auraIsMark(name, id) then return true end
+          end
+        end
+      end
+    end
+  end
+  if UnitDebuff then
+    for i = 1, 40 do
+      local ok, name, _, _, _, _, _, _, _, id = pcall(UnitDebuff, "target", i)
+      if ok then
+        if name == nil then readable = true; break end
+        if not isSecret(name) then
+          readable = true
+          if auraIsMark(name, id) then return true end
+        end
+      end
+    end
+  end
+  if C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName then
+    local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, "target", Data.SPELL_NAMES.mark, "HARMFUL")
+    if ok and aura and not isSecret(aura) then return true end
+  end
+  if readable then return false end
+  return nil
+end
+
 local function syncCDM()
   if not CDM or not CDM.IsTrackedAuraActive then
     state.cdm = {}
+    local mark = readTargetMark()
+    state.markOnTarget = mark
+    if mark ~= nil then state.cdm[SPELLS.MARK] = mark end
     return
   end
   state.cdm = {
     [SPELLS.MARK] = CDM.IsTrackedAuraActive(SPELLS.MARK),
     [SPELLS.STING] = CDM.IsTrackedAuraActive(SPELLS.STING),
   }
+  -- The target's own debuffs beat the bar, which can show a mark on another mob.
+  local mark = readTargetMark()
+  state.markOnTarget = mark
+  if mark ~= nil then
+    state.cdm[SPELLS.MARK] = mark
+    if mark and state.targetGUID and state.markImmune then
+      state.markImmune[state.targetGUID] = nil
+    end
+  end
+  if state.melee then
+    state.cdm[SPELLS.EXPOSE_PREY] = CDM.IsTrackedAuraActive(SPELLS.EXPOSE_PREY)
+    state.cdm[SPELLS.DEFENSIVE_STATE] = CDM.IsTrackedAuraActive(SPELLS.DEFENSIVE_STATE)
+    -- Strider Kick's speed buff: the tracked bar (a fresh cast beats a bar that
+    -- has not lit yet), else the cast plus the tooltip duration.
+    local strider = trackedAura(SPELLS.STRIDER_KICK)
+    if strider == nil and (state.striderUntil or 0) > 0 then
+      strider = (GetTime and GetTime() or 0) < state.striderUntil
+    end
+    state.cdm[SPELLS.STRIDER_KICK] = strider
+  end
+end
+
+--- Seconds of Strider Kick's speed buff, from the tooltip ("for 4 sec"), or nil.
+local function striderBuffSeconds(spellID)
+  RotatorDB = RotatorDB or {}
+  RotatorDB.learned = RotatorDB.learned or {}
+  if C_Spell and C_Spell.GetSpellDescription then
+    local ok, desc = pcall(C_Spell.GetSpellDescription, spellID or Data.SPELL_IDS.strider_kick)
+    if ok and type(desc) == "string" and not isSecret(desc) then
+      local n = tonumber(desc:match("for ([%d%.]+) sec"))
+      if n and n > 0 and n < 60 then
+        RotatorDB.learned.strider_kick_buff = n
+        return n
+      end
+    end
+  end
+  local saved = RotatorDB.learned.strider_kick_buff
+  if type(saved) == "number" and saved > 0 then return saved end
+  return nil
+end
+
+local function plainBool(fn, ...)
+  if type(fn) ~= "function" then return nil end
+  local ok, v = pcall(fn, ...)
+  if not ok or v == nil or isSecret(v) then return nil end
+  return not not v
+end
+
+--- Raptor Strike waiting for the swing, and Mongoose Bite's own usable flag.
+local function syncMelee()
+  if not state.melee then
+    state.raptorQueued = false
+    state.mongooseUsable = nil
+    return
+  end
+  local raptorName = Data.SPELL_NAMES.raptor
+  local queued = C_Spell and plainBool(C_Spell.IsCurrentSpell, raptorName)
+  if queued == nil then queued = plainBool(IsCurrentSpell, raptorName) end
+  state.raptorQueued = queued == true
+
+  local usable
+  local biteName = Data.SPELL_NAMES.mongoose
+  if C_Spell and C_Spell.IsSpellUsable then
+    local ok, v = pcall(C_Spell.IsSpellUsable, biteName)
+    if ok and v ~= nil and not isSecret(v) then usable = not not v end
+  end
+  if usable == nil and IsUsableSpell then
+    local ok, v = pcall(IsUsableSpell, biteName)
+    if ok and v ~= nil and not isSecret(v) then usable = not not v end
+  end
+  state.mongooseUsable = usable
 end
 
 local function syncRange()
@@ -826,8 +1171,17 @@ local function onCastSucceeded(spellID)
   end
 
   -- Aspects: only one active; track Hawk from casts (works even when aura ID rank differs).
+  if key == SPELLS.ASPECT_BEAST then
+    state.aspectBeastActive = true
+    state.aspectHawkActive = false
+    state.lastCast[key] = now
+    if ns.HUD then ns.HUD.Refresh() end
+    if ns.Probe then ns.Probe.onCast(spellID, key) end
+    return
+  end
   if key == SPELLS.ASPECT_HAWK then
     state.aspectHawkActive = true
+    state.aspectBeastActive = false
     state.lastCast[key] = now
     if ns.HUD then ns.HUD.Refresh() end
     if ns.Probe then ns.Probe.onCast(spellID, key) end
@@ -835,6 +1189,36 @@ local function onCastSucceeded(spellID)
   end
   if key == "aspect_other" then
     state.aspectHawkActive = false
+    state.aspectBeastActive = false
+    if ns.HUD then ns.HUD.Refresh() end
+    if ns.Probe then ns.Probe.onCast(spellID, key) end
+    return
+  end
+  if key == "trap_other" then
+    -- Freezing / Frost / Explosive Trap: no Immolation Trap while any trap cools.
+    local t = mergeTimings()
+    state.gcdUntil = now + t.gcd
+    state.castingKey = nil
+    state.castingUntil = now
+    RotatorDB = RotatorDB or {}
+    RotatorDB.learned = RotatorDB.learned or {}
+    local learned = RotatorDB.learned
+    -- This trap's own cooldown: learned, else the tooltip, else the trap lockout.
+    local dur = Data.CooldownSeconds(spellID, learned)
+    if not dur then
+      local ok, n = pcall(State.ReadSpellCooldown, spellID)
+      if ok and plainNumber(n) and n > 1.6 then
+        dur = n
+        learned.spells = learned.spells or {}
+        learned.spells[spellID] = n
+      end
+    end
+    if not dur then
+      dur = (t.trap_shared_cd and t.trap_shared_cd > 0) and t.trap_shared_cd or t.immolation_trap_cd or 30
+    end
+    state.otherTraps = state.otherTraps or {}
+    state.otherTraps[spellID] = { at = now, readyAt = now + dur }
+    state.lastOtherTrap = now
     if ns.HUD then ns.HUD.Refresh() end
     if ns.Probe then ns.Probe.onCast(spellID, key) end
     return
@@ -852,6 +1236,15 @@ local function onCastSucceeded(spellID)
   end
 
   local t = mergeTimings()
+  if Data.OFF_GCD[key] then
+    -- Raptor Strike: stamp the cooldown only. It does not start a global cooldown.
+    state.lastCast[key] = now
+    state.raptorQueued = false
+    learnCooldown(key, spellID)
+    if ns.HUD then ns.HUD.Refresh() end
+    if ns.Probe then ns.Probe.onCast(spellID, key) end
+    return
+  end
   if key == SPELLS.RAPID_FIRE then
     state.rapidFireUntil = now + (t.rapid_fire_duration or 15)
     state.rapidFireHold = true
@@ -886,6 +1279,12 @@ local function onCastSucceeded(spellID)
     local guid = state.targetGUID or "current"
     local alreadyImmune = (key == SPELLS.STING and Priority.stingIsImmune(state))
       or (key == SPELLS.MARK and Priority.markIsImmune(state))
+    if key == SPELLS.MARK then
+      -- One Hunter's Mark at a time: marking this target took it off the others.
+      for other, bag in pairs(state.debuffs) do
+        if other ~= guid and type(bag) == "table" then bag[SPELLS.MARK] = nil end
+      end
+    end
     if not alreadyImmune then
       state.debuffs[guid] = state.debuffs[guid] or {}
       local dur = (key == SPELLS.MARK) and t.mark_duration or t.sting_duration
@@ -911,8 +1310,13 @@ local function onCastSucceeded(spellID)
 
   if key == SPELLS.BESTIAL_WRATH or key == SPELLS.RAPID_FIRE or key == SPELLS.ELUNES_LIGHT
       or key == SPELLS.AIMED or key == SPELLS.MULTI or key == SPELLS.SNIPER
-      or key == SPELLS.HAWK or key == SPELLS.ARCANE then
+      or key == SPELLS.HAWK or key == SPELLS.ARCANE
+      or key == SPELLS.MONGOOSE or key == SPELLS.STRIDER_KICK or key == SPELLS.IMMOLATION_TRAP then
     learnCooldown(key, spellID)
+  end
+  if key == SPELLS.STRIDER_KICK then
+    local dur = striderBuffSeconds(spellID)
+    state.striderUntil = dur and (now + dur) or 0
   end
 
   syncHawks(now)
@@ -1009,6 +1413,27 @@ local function syncCdAlerts()
   if ns.TestMode and ns.TestMode.Snapshot then
     state.cdAlert = ns.TestMode.Snapshot()
   end
+  -- Other traps: the latest of the cast timer and the Essential Cooldowns
+  -- alert wins per trap. Immolation Trap waits for the last one to come off.
+  local now = GetTime and GetTime() or 0
+  local traps = state.otherTraps or {}
+  state.otherTraps = traps
+  local alerts = ns.TestMode and ns.TestMode.TrapSnapshot and ns.TestMode.TrapSnapshot() or {}
+  for id, alert in pairs(alerts) do
+    local cast = traps[id]
+    if not cast or alert.at >= cast.at - 0.05 then
+      traps[id] = { at = alert.at, readyAt = alert.readyAt }
+    end
+  end
+  local untilAt = 0
+  for id, entry in pairs(traps) do
+    if entry.readyAt > now then
+      if entry.readyAt > untilAt then untilAt = entry.readyAt end
+    elseif now - entry.readyAt > 120 then
+      traps[id] = nil
+    end
+  end
+  state.otherTrapUntil = untilAt
 end
 
 function State.Get()
@@ -1026,6 +1451,7 @@ function State.Get()
   syncCdAlerts()
   syncRange()
   syncOom()
+  syncMelee()
   return state
 end
 
@@ -1042,6 +1468,7 @@ function State.Evaluate(now)
   syncCdAlerts()
   syncRange()
   syncOom()
+  syncMelee()
   return Priority.evaluate(state, now), Priority.queue(state, now, 2), Priority.cooldownRow(state, now)
 end
 
@@ -1090,6 +1517,7 @@ function State.Init()
       state.debuffs = {}
       clearStingAnswers()
       state.aspectHawkActive = false
+      state.aspectBeastActive = false
       state.trueshotActive = false
       state.rapidFireUntil = 0
       state.rapidFireHold = true
