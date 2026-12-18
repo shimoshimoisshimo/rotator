@@ -169,6 +169,23 @@ local function readyAt(state, key, now)
   return ready
 end
 
+--- True when an Essential Cooldowns alert should not hide a rotational spell.
+-- Stale or reused viewer slots can leave a readyAt far beyond this spell's CD;
+-- with Serpent Sting toggled off that made Marksmanship fall through to Sniper only.
+local function alertLooksStale(state, key, castReady, alert, now, castAt)
+  if type(alert.readyAt) ~= "number" then return true end
+  if alert.readyAt <= now + 0.05 then return false end
+  local field = Data.COOLDOWN_FIELDS and Data.COOLDOWN_FIELDS[key]
+  local cd = field and (timings(state)[field] or (Data.DEFAULTS and Data.DEFAULTS[field]))
+  if type(cd) ~= "number" then cd = 15 end
+  -- Longer wait than this spell's cooldown allows (wrong slot / never cleared).
+  if alert.readyAt > castReady + cd + 0.5 then return true end
+  -- We pressed this spell and its cast CD is done; a lingering OnCooldown is wrong.
+  -- (No cast stamp: trust a normal-length alert — reload mid-cooldown.)
+  if type(castAt) == "number" and castReady <= now + 0.05 then return true end
+  return false
+end
+
 ownReadyAt = function(state, key, now)
   local castReady = fromCast(state, key, now)
   local alert = alertFor(state, key)
@@ -184,7 +201,12 @@ ownReadyAt = function(state, key, now)
   if type(castAt) == "number" and alert.readyAt <= alert.at + 0.05 and castAt >= alert.at - 0.05 then
     return castReady
   end
-  if not isSharedShot(key) then return alert.readyAt end
+  if not isSharedShot(key) then
+    if alertLooksStale(state, key, castReady, alert, now, castAt) then
+      return castReady
+    end
+    return alert.readyAt
+  end
   -- The alert times the spell that was pressed. The other spell's lockout still holds both.
   local otherReady = now
   local _, pressed = latestShotPress(state)
@@ -196,7 +218,11 @@ ownReadyAt = function(state, key, now)
     local multiAt = shotCastAt(state, SPELLS.MULTI)
     if multiAt then otherReady = multiAt + (t.multi_cd or 10) end
   end
-  if alert.readyAt > otherReady then return alert.readyAt end
+  local alertReady = alert.readyAt
+  if alertLooksStale(state, key, castReady, alert, now, castAt) then
+    alertReady = castReady
+  end
+  if alertReady > otherReady then return alertReady end
   return otherReady
 end
 
@@ -472,6 +498,13 @@ local function spellInRange(state, key)
     if range.shoot == false then return false end
     local band = range.band
     if band == "dead" or band == "melee" or band == "far" then return false end
+  end
+
+  -- Sniper shares the 8 yd minimum with Auto Shot, but can reach past 35 yd.
+  -- It must not light up in melee or the dead zone when Arcane/Aimed cannot.
+  if key == SPELLS.SNIPER then
+    local band = range.band
+    if band == "dead" or band == "melee" then return false end
   end
 
   local r = range.inRange

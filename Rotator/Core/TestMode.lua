@@ -132,6 +132,14 @@ local function isOtherTrap(spellID)
   return ok and not isSecret(name) and Data.IsOtherTrapName(name)
 end
 
+local function forgetCooldownSlot(cid, oldSpellID)
+  if oldSpellID then
+    local oldKey = Data.KeyFromSpellID(oldSpellID)
+    if oldKey then byKey[oldKey] = nil end
+  end
+  alerts[cid] = nil
+end
+
 local function publish(cid, spellID)
   local entry = alerts[cid]
   local key = spellID and Data.KeyFromSpellID(spellID)
@@ -155,9 +163,19 @@ end
 
 --- Spell key -> { readyAt, at } for alerts the HUD can trust. Empty until the first one.
 function TestMode.Snapshot()
+  local live = {}
+  for i = 1, #slots do
+    local spellID = slots[i] and slots[i].spellID
+    local key = spellID and Data.KeyFromSpellID(spellID)
+    if key and byKey[key] then live[key] = true end
+  end
   local out = {}
   for key, alert in pairs(byKey) do
-    out[key] = { readyAt = alert.readyAt, at = alert.at }
+    if live[key] or #slots == 0 then
+      out[key] = { readyAt = alert.readyAt, at = alert.at }
+    else
+      byKey[key] = nil
+    end
   end
   return out
 end
@@ -291,6 +309,12 @@ local function rescan()
       seq = #found + 1,
     }
     found[#found + 1] = row
+    -- Viewer slots get reused. Drop the old key and forget the alert when the
+    -- spell on this cooldownID changes, or a long Rapid Fire timer can stick to
+    -- Arcane/Aimed and leave Marksmanship recommending only Sniper Shot.
+    if prev and prev.spellID and spellID and prev.spellID ~= spellID then
+      forgetCooldownSlot(cid, prev.spellID)
+    end
     cache[cid] = row
     publish(cid, spellID)
   end)
