@@ -27,6 +27,7 @@ local state = {
   -- known flags (false = not learned)
   hasMark = true,
   hasSting = true,
+  trackSting = true, -- RotatorDB.sting; false skips Sting in every plan
   hasHawk = true,
   hasArcane = true,
   hasAimed = true,
@@ -641,7 +642,8 @@ function State.DebugMelee()
     "Strider Kick buff: bar=" .. tostring(CDM and CDM.IsTrackedAuraActive and CDM.IsTrackedAuraActive(SPELLS.STRIDER_KICK))
       .. "  used=" .. tostring(cdm[SPELLS.STRIDER_KICK])
       .. "  castWindow=" .. string.format("%.1f", math.max(0, (s.striderUntil or 0) - now)) .. "s",
-    "Serpent Sting: bar=" .. tostring(cdm[SPELLS.STING])
+    "Serpent Sting: track=" .. tostring(s.trackSting)
+      .. "  bar=" .. tostring(cdm[SPELLS.STING])
       .. "  timer=" .. (type(stingExp) == "number" and string.format("%.1f", stingExp - now) .. "s" or "none")
       .. "  noMana=" .. tostring(s.oom and s.oom[SPELLS.STING])
       .. "  immune=" .. tostring(Priority.stingIsImmune(s)),
@@ -669,6 +671,22 @@ function State.SetMode(mode)
   end
   refreshMode()
   return modeSetting(), state.melee
+end
+
+--- Serpent Sting in the priority plan. Nil/true in RotatorDB.sting means on.
+function State.TrackSting()
+  return not RotatorDB or RotatorDB.sting ~= false
+end
+
+function State.SetTrackSting(on)
+  RotatorDB = RotatorDB or {}
+  RotatorDB.sting = on and true or false
+  state.trackSting = RotatorDB.sting
+  return state.trackSting
+end
+
+function State.ToggleTrackSting()
+  return State.SetTrackSting(not State.TrackSting())
 end
 
 local function refreshRapidFire(now)
@@ -1474,6 +1492,7 @@ end
 
 function State.Init()
   mergeTimings()
+  state.trackSting = State.TrackSting()
   tracker = Hawks.new({
     lifetime = state.timings.hawk_lifetime,
     linkWindow = state.timings.hawk_link_window,

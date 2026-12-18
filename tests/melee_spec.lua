@@ -245,6 +245,19 @@ do
   assert_eq(key(s), S.IMMOLATION_TRAP, "Strider Kick speed with Sting up: stay in")
 end
 
+do
+  local s = fresh()
+  s.lastCast[S.RAPTOR] = NOW - 1
+  s.debuffs.boss[S.STING] = nil
+  s.cdm[S.STRIDER_KICK] = true
+  s.trackSting = false
+  assert_eq(key(s), S.IMMOLATION_TRAP, "trackSting off: no BACK OUT FOR STING")
+  s.range = { band = "ranged", shoot = true, melee = false, inRange = {
+    [S.STING] = true, [S.ARCANE] = true, [S.MULTI] = true,
+  } }
+  assert_eq(key(s), S.ARCANE, "trackSting off: walk-in skips Sting")
+end
+
 -- Walk in ---------------------------------------------------------------
 do
   local s = fresh()

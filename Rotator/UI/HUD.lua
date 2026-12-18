@@ -6,7 +6,7 @@ local Data = ns.Data
 local State = ns.State
 local Keybinds = ns.Keybinds
 
-local root, mainBtn, queueBtns, cdBtns, rangeText, prepullText
+local root, mainBtn, queueBtns, cdBtns, rangeText, prepullText, stingOffText
 local trackBox, trackRuler, trackCells
 local unlocked = false
 local cdShown = -1
@@ -1163,6 +1163,16 @@ local function updateRangeLabel(s, sug)
   end
 end
 
+--- Quiet reminder under the HUD while Serpent Sting is toggled out of the plan.
+local function updateStingOffHint(s)
+  if not stingOffText then return end
+  if s and s.trackSting == false then
+    stingOffText:Show()
+  else
+    stingOffText:Hide()
+  end
+end
+
 local function layoutCooldownRow(n)
   if not root or not cdBtns then return end
   local step = CD_SIZE + CD_GAP
@@ -1384,6 +1394,7 @@ function HUD.Refresh()
     setCooldownIcon(cdBtns[i], cds and cds[i], now)
   end
 
+  updateStingOffHint(s)
   updateTracking(s.spec)
 end
 
@@ -1467,6 +1478,14 @@ function HUD.Init()
   prepullText = root:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   prepullText:SetPoint("TOP", mainBtn, "BOTTOM", 0, -2)
   prepullText:Hide()
+
+  -- Muted status under the main/queue cluster; sits below pre-pull / move labels.
+  stingOffText = root:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  stingOffText:SetPoint("TOP", prepullText, "BOTTOM", 32, -2)
+  stingOffText:SetJustifyH("CENTER")
+  stingOffText:SetText("STING OFF")
+  stingOffText:SetTextColor(0.72, 0.58, 0.32)
+  stingOffText:Hide()
 
   rangeText = root:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   rangeText:SetPoint("BOTTOM", mainBtn, "TOP", 32, 8)
