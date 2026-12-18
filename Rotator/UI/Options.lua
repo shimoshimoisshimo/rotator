@@ -3,99 +3,113 @@ local ADDON_NAME, ns = ...
 ns.Options = ns.Options or {}
 local Options = ns.Options
 
-local panel
-local stingCheck
-local category -- modern Settings category, when available
+local category
+local stingSetting
+local registered = false
 
-local function syncStingCheck()
-  if not stingCheck or not ns.State or not ns.State.TrackSting then return end
-  stingCheck:SetChecked(ns.State.TrackSting())
+--- Keep SavedVariables + live state in sync; HUD updates when State exists.
+local function getTrackSting()
+  if ns.State and ns.State.TrackSting then
+    return ns.State.TrackSting()
+  end
+  return not RotatorDB or RotatorDB.sting ~= false
+end
+
+local function setTrackSting(value)
+  value = value and true or false
+  if ns.State and ns.State.SetTrackSting then
+    ns.State.SetTrackSting(value)
+  else
+    RotatorDB = RotatorDB or {}
+    RotatorDB.sting = value
+  end
+  if ns.HUD and ns.HUD.Refresh then
+    pcall(ns.HUD.Refresh)
+  end
 end
 
 function Options.Refresh()
-  syncStingCheck()
-end
-
-local function setStingFromCheck(checked)
-  if not ns.State or not ns.State.SetTrackSting then return end
-  ns.State.SetTrackSting(checked and true or false)
-  if ns.HUD and ns.HUD.Refresh then ns.HUD.Refresh() end
-  if checked then
-    print("|cff00ff00Rotator:|r Serpent Sting tracking on")
-  else
-    print("|cff00ff00Rotator:|r Serpent Sting tracking off")
+  if not registered then return end
+  if Settings and Settings.NotifyUpdate then
+    pcall(Settings.NotifyUpdate, "Rotator_TrackSting")
   end
-end
-
-local function buildPanel()
-  if panel then return panel end
-
-  panel = CreateFrame("Frame", "RotatorOptionsPanel")
-  panel.name = "Rotator"
-  panel:Hide()
-
-  local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-  title:SetPoint("TOPLEFT", 16, -16)
-  title:SetText("Rotator")
-
-  local sub = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-  sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
-  sub:SetText("Hunter priority HUD — Forever")
-
-  stingCheck = CreateFrame("CheckButton", "RotatorOptionsTrackSting", panel, "UICheckButtonTemplate")
-  stingCheck:SetPoint("TOPLEFT", sub, "BOTTOMLEFT", -2, -18)
-  stingCheck:SetSize(26, 26)
-
-  local stingLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-  stingLabel:SetPoint("LEFT", stingCheck, "RIGHT", 4, 1)
-  stingLabel:SetText("Track Serpent Sting")
-
-  local stingHelp = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-  stingHelp:SetPoint("TOPLEFT", stingCheck, "BOTTOMLEFT", 4, -4)
-  stingHelp:SetWidth(420)
-  stingHelp:SetJustifyH("LEFT")
-  stingHelp:SetText(
-    "When unchecked, Serpent Sting leaves the priority plan (and melee Back out for Sting). "
-      .. "Toggle in combat with /rotator sting, or bind Key Bindings → Rotator → Toggle Serpent Sting tracking."
-  )
-
-  stingCheck:SetScript("OnClick", function(self)
-    setStingFromCheck(self:GetChecked())
-  end)
-
-  panel:SetScript("OnShow", function()
-    syncStingCheck()
-  end)
-
-  return panel
+  if stingSetting and stingSetting.SetValue and stingSetting.GetValue then
+    local cur = getTrackSting()
+    local ok, shown = pcall(function() return stingSetting:GetValue() end)
+    if ok and shown ~= cur then
+      pcall(function() stingSetting:SetValue(cur) end)
+    end
+  end
 end
 
 function Options.Open()
-  buildPanel()
-  if Settings and Settings.OpenToCategory and category then
-    local id = category.GetID and category:GetID() or category
-    Settings.OpenToCategory(id)
-    return true
+  if not registered then
+    local ok, err = pcall(Options.Init)
+    if not ok then
+      print("|cff00ff00Rotator:|r options failed to register: " .. tostring(err))
+      return false
+    end
   end
-  if InterfaceOptionsFrame_OpenToCategory then
-    InterfaceOptionsFrame_OpenToCategory(panel)
-    InterfaceOptionsFrame_OpenToCategory(panel)
-    return true
+  if not category then
+    print("|cff00ff00Rotator:|r options not available. Use /rotator sting to toggle.")
+    return false
   end
-  print("|cff00ff00Rotator:|r open Esc → Options → AddOns → Rotator (or /rotator sting to toggle).")
+  if Settings and Settings.OpenToCategory then
+    local id = category.GetID and category:GetID() or category.ID
+    if id ~= nil then
+      local ok, err = pcall(Settings.OpenToCategory, id)
+      if ok then return true end
+      print("|cff00ff00Rotator:|r could not open options: " .. tostring(err))
+      return false
+    end
+  end
+  print("|cff00ff00Rotator:|r open Esc → Options → AddOns → Rotator")
   return false
 end
 
+--- Forever (Interface 16001) uses the modern Settings vertical layout.
+-- Register on ADDON_LOADED once SavedVariables exist. Never throw into login.
 function Options.Init()
-  buildPanel()
-
-  if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
-    category = Settings.RegisterCanvasLayoutCategory(panel, "Rotator")
-    if category.ID then
-      -- Some clients expose ID as a field instead of GetID().
-    end
-    Settings.RegisterAddOnCategory(category)
-  elseif InterfaceOptions_AddCategory then
-    InterfaceOptions_AddCategory(panel)
+  if registered then return true end
+  if not (Settings and Settings.RegisterVerticalLayoutCategory
+      and Settings.RegisterAddOnCategory and Settings.RegisterProxySetting
+      and Settings.CreateCheckbox) then
+    return false
   end
+
+  RotatorDB = RotatorDB or {}
+
+  local cat, layout = Settings.RegisterVerticalLayoutCategory("Rotator")
+  category = cat
+
+  if layout and layout.AddInitializer and CreateSettingsListSectionHeaderInitializer then
+    pcall(function()
+      layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Priority"))
+    end)
+  end
+
+  local varType = (Settings.VarType and Settings.VarType.Boolean) or "boolean"
+  local defaultOn = (Settings.Default and Settings.Default.True)
+  if defaultOn == nil then defaultOn = true end
+
+  stingSetting = Settings.RegisterProxySetting(
+    cat,
+    "Rotator_TrackSting",
+    varType,
+    "Track Serpent Sting",
+    defaultOn,
+    getTrackSting,
+    setTrackSting
+  )
+
+  Settings.CreateCheckbox(
+    cat,
+    stingSetting,
+    "When off, Serpent Sting leaves the priority plan (and melee Back out for Sting). "
+      .. "Toggle in combat with /rotator sting, or Key Bindings → Rotator → Toggle Serpent Sting tracking."
+  )
+
+  Settings.RegisterAddOnCategory(cat)
+  registered = true
+  return true
 end

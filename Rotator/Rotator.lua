@@ -134,20 +134,32 @@ local function printHelp()
 end
 
 local function applyStingTrack(on)
-  local tracking = ns.State.SetTrackSting(on)
-  if ns.HUD then ns.HUD.Refresh() end
-  if ns.Options and ns.Options.Refresh then ns.Options.Refresh() end
+  if not ns.State or not ns.State.SetTrackSting then
+    print("|cff00ff00Rotator:|r Serpent Sting toggle is not ready yet.")
+    return nil
+  end
+  local ok, tracking = pcall(ns.State.SetTrackSting, on)
+  if not ok then
+    print("|cff00ff00Rotator:|r Serpent Sting toggle failed: " .. tostring(tracking))
+    return nil
+  end
+  -- Print before HUD/options refresh so a UI error cannot swallow the feedback.
   if tracking then
     print("|cff00ff00Rotator:|r Serpent Sting tracking on")
   else
     print("|cff00ff00Rotator:|r Serpent Sting tracking off")
   end
+  if ns.HUD and ns.HUD.Refresh then pcall(ns.HUD.Refresh) end
+  if ns.Options and ns.Options.Refresh then pcall(ns.Options.Refresh) end
   return tracking
 end
 
 --- Key Bindings UI (Bindings.xml). Safe in combat — preference flip only.
 function Rotator_ToggleSting()
-  if not ns.isHunter or not ns.State or not ns.State.ToggleTrackSting then return end
+  if not ns.State or not ns.State.ToggleTrackSting then
+    print("|cff00ff00Rotator:|r Serpent Sting toggle is not ready yet.")
+    return
+  end
   applyStingTrack(not ns.State.TrackSting())
 end
 
@@ -241,25 +253,25 @@ local function onSlash(msg)
       print("|cff00ff00Rotator:|r State not ready")
     end
   elseif cmd == "sting" then
-    if not ns.State or not ns.State.SetTrackSting then
-      print("|cff00ff00Rotator:|r State not ready")
-    else
-      local arg = (rest or ""):lower()
-      if arg == "on" then
-        applyStingTrack(true)
-      elseif arg == "off" then
-        applyStingTrack(false)
-      elseif arg == "" then
+    local arg = (rest or ""):lower()
+    if arg == "on" then
+      applyStingTrack(true)
+    elseif arg == "off" then
+      applyStingTrack(false)
+    elseif arg == "" then
+      if ns.State and ns.State.TrackSting then
         applyStingTrack(not ns.State.TrackSting())
       else
-        print("|cff00ff00Rotator:|r /rotator sting [on|off]  (no arg = toggle)")
+        print("|cff00ff00Rotator:|r Serpent Sting toggle is not ready yet.")
       end
+    else
+      print("|cff00ff00Rotator:|r /rotator sting [on|off]  (no arg = toggle)")
     end
   elseif cmd == "options" or cmd == "option" or cmd == "config" then
     if ns.Options and ns.Options.Open then
       ns.Options.Open()
     else
-      print("|cff00ff00Rotator:|r options panel not ready")
+      print("|cff00ff00Rotator:|r options panel not ready — use /rotator sting")
     end
   elseif cmd == "spec" then
     if ns.State and ns.State.DebugSpec then
@@ -339,6 +351,13 @@ loader:SetScript("OnEvent", function(_, event, name)
     RotatorDB.learned = RotatorDB.learned or {}
     RotatorDB.hud = RotatorDB.hud or nil
     Probe.ensure()
+    -- Forever Settings categories must register once SavedVariables exist.
+    if ns.Options and ns.Options.Init then
+      local ok, err = pcall(ns.Options.Init)
+      if not ok then
+        print("|cff00ff00Rotator:|r options register failed: " .. tostring(err))
+      end
+    end
   elseif event == "PLAYER_LOGIN" then
     local class = select(2, UnitClass("player"))
     ns.isHunter = (class == "HUNTER")
@@ -349,7 +368,6 @@ loader:SetScript("OnEvent", function(_, event, name)
     ns.State.Init()
     if ns.Keybinds and ns.Keybinds.Init then ns.Keybinds.Init() end
     ns.HUD.Init()
-    if ns.Options and ns.Options.Init then ns.Options.Init() end
     if ns.TestMode and ns.TestMode.Init then ns.TestMode.Init() end
     print("|cff00ff00Rotator:|r hunter priority HUD ready. /rotator help")
   end
