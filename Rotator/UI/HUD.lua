@@ -662,46 +662,14 @@ local function actionButtons()
   return cachedButtons
 end
 
-local function glowLib()
-  if type(LibStub) ~= "function" then return nil end
-  local ok, lib = pcall(LibStub, "LibCustomGlow-1.0", true)
-  if ok then return lib end
-  return nil
-end
-
-local function stopButtonGlow(button)
-  local lib = glowLib()
-  if lib and lib.ButtonGlow_Stop then
-    pcall(lib.ButtonGlow_Stop, lib, button)
-  end
-  if ActionButtonSpellAlertManager and ActionButtonSpellAlertManager.HideAlert then
-    pcall(ActionButtonSpellAlertManager.HideAlert, ActionButtonSpellAlertManager, button)
-  elseif ActionButton_HideOverlayGlow then
-    pcall(ActionButton_HideOverlayGlow, button)
-  end
-end
-
--- Same overlay NAG uses for the next press: LibCustomGlow's action-button glow,
--- else the client's spell-alert. A secret amount cannot take this branch.
-local function startButtonGlow(button)
-  local lib = glowLib()
-  if lib and lib.ButtonGlow_Start then
-    pcall(lib.ButtonGlow_Start, lib, button, { 0.15, 1, 0.35, 1 }, 0.2, 8)
-    return
-  end
-  if ActionButtonSpellAlertManager and ActionButtonSpellAlertManager.ShowAlert then
-    pcall(ActionButtonSpellAlertManager.ShowAlert, ActionButtonSpellAlertManager, button)
-  elseif ActionButton_ShowOverlayGlow then
-    pcall(ActionButton_ShowOverlayGlow, button)
-  end
-end
-
-local function hideTrackMark(mark, button)
+-- Overlay frames stay on UIParent. Parenting them (or calling the client's
+-- spell-alert APIs) onto an action button taints it, and then Blizzard's
+-- ActionButton_UpdateCooldown cannot SetCooldown with combat secret start/duration.
+local function hideTrackMark(mark)
   if mark then
     if mark.wash then mark.wash:Hide() end
     if mark.ring then mark.ring:Hide() end
   end
-  stopButtonGlow(button)
 end
 
 -- amount is 1, or a secret 0/1 from the creature-type curve. The bars are the
@@ -710,10 +678,7 @@ local function placeTrackBorder(button, amount)
   if amount == nil then amount = 1 end
   local mark = trackBorders[button]
   if not mark then
-    local ok, created = pcall(makeTrackMark, button)
-    if not ok or not created then
-      ok, created = pcall(makeTrackMark, UIParent)
-    end
+    local ok, created = pcall(makeTrackMark, UIParent)
     if not ok or not created then return false end
     mark = created
     trackBorders[button] = mark
@@ -725,16 +690,10 @@ local function placeTrackBorder(button, amount)
       or plainNumber(button.GetWidth and button:GetWidth())
       or 36
     local h = plainNumber(anchor.GetHeight and anchor:GetHeight()) or w
-    local level = plainNumber(button.GetFrameLevel and button:GetFrameLevel()) or 1
     local function place(bar, width, height)
       bar:ClearAllPoints()
-      if mark.floating then
-        bar:SetParent(UIParent)
-        bar:SetFrameStrata("HIGH")
-      else
-        if bar:GetParent() ~= button then bar:SetParent(button) end
-        bar:SetFrameLevel(math.min(level + 20, 9000))
-      end
+      if bar:GetParent() ~= UIParent then bar:SetParent(UIParent) end
+      bar:SetFrameStrata("HIGH")
       -- Center on the button frame. Anchoring to the icon texture, or to a
       -- status-bar fill, left the highlight with no size on this client.
       bar:SetPoint("CENTER", button, "CENTER", 0, 0)
@@ -750,12 +709,6 @@ local function placeTrackBorder(button, amount)
     end
   end)
   if not placed then return false end
-  local plain = type(amount) == "number" and not isSecret(amount)
-  if plain and amount > 0.5 then
-    startButtonGlow(button)
-  else
-    stopButtonGlow(button)
-  end
   trackBorderUsed[button] = true
   return true
 end
@@ -801,10 +754,7 @@ end
 local function placePressBorder(button)
   local mark = pressBorders[button]
   if not mark then
-    local ok, created = pcall(makePressBorder, button)
-    if not ok or not created then
-      ok, created = pcall(makePressBorder, UIParent)
-    end
+    local ok, created = pcall(makePressBorder, UIParent)
     if not ok or not created then return false end
     mark = created
     pressBorders[button] = mark
@@ -812,19 +762,12 @@ local function placePressBorder(button)
   local placed = pcall(function()
     local w = plainNumber(button.GetWidth and button:GetWidth()) or 36
     local h = plainNumber(button.GetHeight and button:GetHeight()) or w
-    local level = plainNumber(button.GetFrameLevel and button:GetFrameLevel()) or 1
     local frame = mark.frame
     frame:ClearAllPoints()
-    if mark.floating then
-      frame:SetParent(UIParent)
-      frame:SetFrameStrata("HIGH")
-      frame:SetPoint("CENTER", button, "CENTER", 0, 0)
-      frame:SetSize(w, h)
-    else
-      if frame:GetParent() ~= button then frame:SetParent(button) end
-      frame:SetFrameLevel(math.min(level + 25, 9000))
-      frame:SetAllPoints(button)
-    end
+    if frame:GetParent() ~= UIParent then frame:SetParent(UIParent) end
+    frame:SetFrameStrata("HIGH")
+    frame:SetPoint("CENTER", button, "CENTER", 0, 0)
+    frame:SetSize(w, h)
     frame:Show()
   end)
   if not placed then return false end
@@ -878,7 +821,7 @@ local function updateTrackBorders(spellKey)
   finishPressBorders()
   for button, mark in pairs(trackBorders) do
     if not trackBorderUsed[button] then
-      hideTrackMark(mark, button)
+      hideTrackMark(mark)
     end
   end
   if not spellKey and not pressKey then
@@ -1049,10 +992,7 @@ local function placeSecretClip(button, ids, typeId)
   local key = table.concat(ids, ",")
   local mark = trackClips[button]
   if not mark or mark.key ~= key then
-    local ok, created = pcall(makeSecretClip, button, ids)
-    if not ok or not created then
-      ok, created = pcall(makeSecretClip, UIParent, ids)
-    end
+    local ok, created = pcall(makeSecretClip, UIParent, ids)
     if not ok or not created then return false end
     if mark and mark.frame then mark.frame:Hide() end
     mark = created
@@ -1061,18 +1001,12 @@ local function placeSecretClip(button, ids, typeId)
   local placed = pcall(function()
     local w = plainNumber(button.GetWidth and button:GetWidth()) or 36
     local h = plainNumber(button.GetHeight and button:GetHeight()) or w
-    local level = plainNumber(button.GetFrameLevel and button:GetFrameLevel()) or 1
     local frame = mark.frame
     frame:ClearAllPoints()
-    if mark.floating then
-      frame:SetFrameStrata("HIGH")
-      frame:SetPoint("CENTER", button, "CENTER", 0, 0)
-      frame:SetSize(w, h)
-    else
-      if frame:GetParent() ~= button then frame:SetParent(button) end
-      frame:SetFrameLevel(math.min(level + 25, 9000))
-      frame:SetAllPoints(button)
-    end
+    if frame:GetParent() ~= UIParent then frame:SetParent(UIParent) end
+    frame:SetFrameStrata("HIGH")
+    frame:SetPoint("CENTER", button, "CENTER", 0, 0)
+    frame:SetSize(w, h)
     mark.ruler:ClearAllPoints()
     mark.ruler:SetPoint("TOPRIGHT", frame, "TOPRIGHT")
     mark.ruler:SetSize(TRACK_SLOTS * w, h)
@@ -1128,7 +1062,7 @@ local function applySecretMarks(snap)
   finishPressBorders()
   for button, mark in pairs(trackBorders) do
     if not trackBorderUsed[button] then
-      hideTrackMark(mark, button)
+      hideTrackMark(mark)
     end
   end
   for button, mark in pairs(trackClips) do
