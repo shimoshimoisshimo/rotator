@@ -493,18 +493,26 @@ local function spellInRange(state, key)
   local range = state.range
   if not range then return true end
 
-  -- Auto Shot false / dead / melee / far ⇒ never suggest deadzone shots.
+  -- Auto Shot window includes deadzone shots even when a big hitbox also
+  -- reports melee. Only suppress them when Auto Shot itself is false.
   if Data.HAS_DEADZONE and Data.HAS_DEADZONE[key] then
-    if range.shoot == false then return false end
-    local band = range.band
-    if band == "dead" or band == "melee" or band == "far" then return false end
+    if range.shoot == true then
+      -- in the 8–35 yd window
+    elseif range.shoot == false then
+      return false
+    else
+      local band = range.band
+      if band == "dead" or band == "melee" or band == "far" then return false end
+    end
   end
 
   -- Sniper shares the 8 yd minimum with Auto Shot, but can reach past 35 yd.
-  -- It must not light up in melee or the dead zone when Arcane/Aimed cannot.
   if key == SPELLS.SNIPER then
-    local band = range.band
-    if band == "dead" or band == "melee" then return false end
+    if range.shoot == true then
+      -- same minimum as Auto Shot while that window is open
+    elseif range.band == "dead" or range.band == "melee" then
+      return false
+    end
   end
 
   local r = range.inRange

@@ -165,21 +165,32 @@ function Range.Refresh()
   end
 
   -- Melee window (0-5 yd). It sits inside the dead zone, so a true answer
-  -- replaces "dead". A big hitbox can make Auto Shot and melee both true; melee wins.
+  -- replaces "dead". Forever's melee spell checks can also answer true when
+  -- you are too far — only trust them inside the Auto Shot gap, or alongside
+  -- Auto Shot on a big hitbox (keep the ranged band in that case).
   local melee = meleeInRange()
+  if melee == true and cache.shoot ~= true and cache.band == "far" then
+    melee = false
+  end
   cache.melee = melee
   setMelee(melee)
   if melee == true then
-    cache.band = "melee"
-    cache.inRange[SPELLS.STING] = false
-    cache.inRange[SPELLS.ARCANE] = false
-    cache.inRange[SPELLS.AIMED] = false
-    cache.inRange[SPELLS.MULTI] = false
-    -- Sniper also has the 8 yd minimum; a true Auto Shot on a big hitbox
-    -- must not leave it lit in melee while Aimed/Arcane are suppressed.
-    cache.inRange[SPELLS.SNIPER] = false
-    if cache.inRange[SPELLS.MARK] == nil then cache.inRange[SPELLS.MARK] = true end
-    if cache.inRange[SPELLS.HAWK] == nil then cache.inRange[SPELLS.HAWK] = true end
+    if cache.shoot == true then
+      -- Big hitbox: Auto Shot still works. Keep shoot-window spells so they
+      -- are not washed red; Survival Melee still sees range.melee.
+      if cache.inRange[SPELLS.MARK] == nil then cache.inRange[SPELLS.MARK] = true end
+      if cache.inRange[SPELLS.HAWK] == nil then cache.inRange[SPELLS.HAWK] = true end
+    else
+      cache.band = "melee"
+      cache.inRange[SPELLS.STING] = false
+      cache.inRange[SPELLS.ARCANE] = false
+      cache.inRange[SPELLS.AIMED] = false
+      cache.inRange[SPELLS.MULTI] = false
+      -- Sniper also has the 8 yd minimum.
+      cache.inRange[SPELLS.SNIPER] = false
+      if cache.inRange[SPELLS.MARK] == nil then cache.inRange[SPELLS.MARK] = true end
+      if cache.inRange[SPELLS.HAWK] == nil then cache.inRange[SPELLS.HAWK] = true end
+    end
   elseif melee == nil and cache.band ~= nil and cache.band ~= "dead" then
     -- Auto Shot range or too far: certainly not in melee.
     setMelee(false)
@@ -216,8 +227,14 @@ function Range.IsInRange(key)
   end
   -- Fall back to band for deadzone spells when per-spell failed.
   if Data.HAS_DEADZONE and Data.HAS_DEADZONE[key] then
-    if cache.band == "ranged" then return true end
+    -- Auto Shot true means the 8–35 yd window, even if melee also reported true.
+    if cache.shoot == true or cache.band == "ranged" then return true end
     if cache.band == "dead" or cache.band == "far" or cache.band == "melee" then return false end
+  end
+  -- Sniper: same 8 yd minimum as Auto Shot; may still reach when too far for Auto Shot.
+  if key == SPELLS.SNIPER then
+    if cache.shoot == true or cache.band == "ranged" then return true end
+    if cache.band == "dead" or cache.band == "melee" then return false end
   end
   -- No-deadzone target spells: in range unless too far (and per-spell unknown).
   if cache.band == "far" then return false end

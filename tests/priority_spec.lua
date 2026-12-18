@@ -1007,17 +1007,30 @@ do
   sug = Priority.evaluate(state, 10)
   assert_eq(sug and sug.key, S.ARCANE, "mm trackSting off: stale alerts do not force Sniper")
   assert_eq(sug and sug.key ~= S.SNIPER, true, "mm trackSting off: Sniper is not the only press")
-  -- Melee / dead zone must not prefer Sniper over out-of-range Arcane either.
+  -- True melee (Auto Shot false): Sniper must not pretend to be in range.
   state.cdAlert = nil
   state.range = {
     band = "melee",
-    shoot = true,
+    shoot = false,
+    melee = true,
     inRange = {
       [S.MARK] = true, [S.STING] = false, [S.ARCANE] = false, [S.AIMED] = false, [S.SNIPER] = true,
     },
   }
   sug = Priority.evaluate(state, 0)
-  assert_eq(sug and sug.key ~= S.SNIPER, true, "mm trackSting off: Sniper stays off in melee")
+  assert_eq(sug and sug.key ~= S.SNIPER, true, "mm trackSting off: Sniper stays off in true melee")
+  -- Big hitbox: Auto Shot still works while melee also reports true — no red wash.
+  state.range = {
+    band = "ranged",
+    shoot = true,
+    melee = true,
+    inRange = {
+      [S.MARK] = true, [S.STING] = true, [S.ARCANE] = true, [S.AIMED] = true, [S.SNIPER] = true,
+    },
+  }
+  sug = Priority.evaluate(state, 0)
+  assert_eq(sug and sug.key, S.ARCANE, "mm big hitbox: Arcane while Auto Shot works")
+  assert_eq(sug and sug.outOfRange, false, "mm big hitbox: no red wash while Auto Shot works")
 end
 
 if failed > 0 then
