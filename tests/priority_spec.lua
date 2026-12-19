@@ -1051,6 +1051,39 @@ do
   assert_eq(sug and sug.outOfRange, false, "mm big hitbox: no red wash while Auto Shot works")
 end
 
+-- Past Auto Shot range: ready Arcane (OOR) beats Sniper still cooling in range.
+-- Mid-CD Available must not make Sniper look press-now either.
+do
+  local state = marksman()
+  Priority.applyCast(state, S.MARK, -1, -1)
+  state.debuffs.boss.sting = 999
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.castingKey = nil
+  state.range = {
+    band = "far",
+    shoot = false,
+    inRange = {
+      [S.MARK] = false, [S.STING] = false, [S.ARCANE] = false, [S.AIMED] = false, [S.SNIPER] = true,
+    },
+  }
+  state.lastCast[S.SNIPER] = 0 -- ready at 15
+  local sug = Priority.evaluate(state, 5) -- 10s left on Sniper; Arcane ready but OOR
+  assert_eq(sug and sug.key, S.ARCANE, "mm far: ready Arcane beats cooling Sniper")
+  assert_eq(sug and sug.outOfRange, true, "mm far: Arcane is marked out of range")
+  assert_eq(sug and sug.ready, false, "mm far: Arcane is not press-now while OOR")
+
+  state.lastCast[S.SNIPER] = nil
+  sug = Priority.evaluate(state, 0)
+  assert_eq(sug and sug.key, S.SNIPER, "mm far: ready Sniper still wins in its window")
+  assert_eq(sug and sug.ready, true, "mm far: Sniper is press-now when ready")
+  assert_eq(sug and sug.outOfRange, false, "mm far: Sniper stays in range past Auto Shot")
+
+  state.lastCast[S.SNIPER] = 0
+  state.cdAlert = { [S.SNIPER] = { at = 2, readyAt = 2 } }
+  assert_eq(Priority.isReady(state, S.SNIPER, 5), false, "mm Sniper Available mid-CD keeps the cast clock")
+end
+
 if failed > 0 then
   print(failed .. " failures")
   os.exit(1)

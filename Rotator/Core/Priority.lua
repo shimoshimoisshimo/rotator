@@ -204,14 +204,19 @@ ownReadyAt = function(state, key, now)
   -- Available (readyAt ≈ at) that fires too soon after a press is stale: Essential
   -- Cooldowns can leave Available when OnCooldown never published. A later Available
   -- still beats the cast clock (talent-shortened CDs). Finished OnCooldown countdowns
-  -- (readyAt well after at) are unchanged.
+  -- (readyAt well after at) are unchanged. Rotational shots need a stricter floor
+  -- so Sniper's 15s CD is not cleared by Available a couple seconds after the cast;
+  -- long utility CDs (Rapid Fire) still trust a later Available over a wrong cast clock.
   local function earlyAvailableIgnored()
     if alert.readyAt > alert.at + 0.05 then return false end
     if type(castAt) ~= "number" or castReady <= now + 0.05 then return false end
     local field = Data.COOLDOWN_FIELDS and Data.COOLDOWN_FIELDS[key]
     local cd = field and (timings(state)[field] or (Data.DEFAULTS and Data.DEFAULTS[field]))
     if type(cd) ~= "number" then cd = 6 end
-    local earliest = castAt + math.min(1.6, cd * 0.4)
+    local rotational = key == SPELLS.ARCANE or key == SPELLS.AIMED or key == SPELLS.MULTI
+      or key == SPELLS.SNIPER or key == SPELLS.HAWK
+    local earliest = rotational and (castAt + math.max(1.6, cd * 0.5))
+      or (castAt + math.min(1.6, cd * 0.4))
     return alert.at < earliest - 0.0001
   end
 
@@ -752,16 +757,22 @@ end
 local function presentSuggestion(state, now, candidates, order)
   if #candidates == 0 then return nil end
 
-  -- Prefer in-range; press-now non-expiring beats early Sting (don't clip ticks);
-  -- otherwise soonest readyAt so amber Sting still appears before a far CD; then order.
+  -- Press-now in range first; then any press-now (walk into range) before an
+  -- in-range wait — otherwise Sniper at 40 yd with 10s left beat ready Arcane
+  -- that was only OOR. Waiting: prefer in-range, then soonest readyAt, then order.
   table.sort(candidates, function(a, b)
-    if a.inRange ~= b.inRange then
-      return a.inRange and not b.inRange
-    end
     local aPress = a.readyAt <= now + 0.05 and not a.expiring
     local bPress = b.readyAt <= now + 0.05 and not b.expiring
+    local aGo = aPress and a.inRange
+    local bGo = bPress and b.inRange
+    if aGo ~= bGo then
+      return aGo
+    end
     if aPress ~= bPress then
       return aPress
+    end
+    if a.inRange ~= b.inRange then
+      return a.inRange and not b.inRange
     end
     if a.readyAt ~= b.readyAt then
       return a.readyAt < b.readyAt
