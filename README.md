@@ -77,7 +77,7 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 
 ## What it shows
 
-- **Main icon and two queue icons** — one plan (ready vs dimmed wait; red wash OOR/deadzone; blue wash OOM; action-bar keybind). Each icon is what comes after you press the one before it. A filler is left out when a higher-priority spell comes due before this one would finish. That spell is shown instead.
+- **Main icon and two queue icons** — one plan (ready vs dimmed wait; red wash OOR/deadzone; blue wash OOM; action-bar keybind). Each icon is what comes after you press the one before it. A ready spell is shown even if a higher one comes off cooldown later.
 - **Action-bar borders** — current press (default green) and next spell (default amber). Colors are under Esc → Options → AddOns → Rotator → Highlights.
 - **Cooldown row** — Raptor Strike (Survival Melee), Rapid Fire and Elune's Light. These never take the main icon. Keybinds included.
 - **Pre-pull** — Aspect of the Hawk → Trueshot Aura → Hunter's Mark when out of combat with a live hostile
@@ -89,7 +89,7 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 
 Amber means the spell is coming and you should not press it yet. Serpent Sting goes amber in the last ~2 seconds so the last tick is not clipped; press when the amber clears. The same countdown is used for an early Summon Hawk. Hunter's Mark and Serpent Sting are skipped for the rest of the fight after that target's combat text says Immune.
 
-Marksmanship leaves a lower shot out when a higher one comes due before this press would finish. The finish time includes any global cooldown or spell cooldown still running, then the cast. Beast Mastery starts Aimed Shot when it is ready. While Rapid Fire is up, Aimed Shot (~2.0s → ~1.43s) and Sniper Shot (~4.0s → ~2.86s) use that shorter cast. The global cooldown stays 1.5s.
+Marksmanship and Beast Mastery start a ready shot even if a higher spell comes off cooldown during the cast. While Rapid Fire is up, Aimed Shot (~2.0s → ~1.43s) and Sniper Shot (~4.0s → ~2.86s) use that shorter cast. The global cooldown stays 1.5s.
 
 Rapid Fire and Elune's Light stay on the cooldown row. They are not part of either list.
 
