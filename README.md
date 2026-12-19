@@ -89,7 +89,7 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 
 Amber means the spell is coming and you should not press it yet. Serpent Sting goes amber in the last ~2 seconds so the last tick is not clipped; press when the amber clears. The same countdown is used for an early Summon Hawk. Hunter's Mark and Serpent Sting are skipped for the rest of the fight after that target's combat text says Immune.
 
-A lower spell is left out when a higher one comes due before this press would finish. The finish time includes any global cooldown or spell cooldown still running, then the cast. While Rapid Fire is up, Aimed Shot (~2.0s → ~1.43s) and Sniper Shot (~4.0s → ~2.86s) use that shorter cast. The global cooldown stays 1.5s.
+Marksmanship leaves a lower shot out when a higher one comes due before this press would finish. The finish time includes any global cooldown or spell cooldown still running, then the cast. Beast Mastery starts Aimed Shot when it is ready. While Rapid Fire is up, Aimed Shot (~2.0s → ~1.43s) and Sniper Shot (~4.0s → ~2.86s) use that shorter cast. The global cooldown stays 1.5s.
 
 Rapid Fire and Elune's Light stay on the cooldown row. They are not part of either list.
 
@@ -101,7 +101,7 @@ Rapid Fire and Elune's Light stay on the cooldown row. They are not part of eith
 4. Summon Hawk and Arcane Shot share one cooldown. Arcane Shot while both hawks have more than 6 seconds left. Inside that window Summon Hawk shows early in amber and becomes the press in the last second. A missing hawk is the press immediately.
 5. Aimed Shot, as soon as it is ready when nothing above can be pressed now.
 
-Hawk and Arcane Shot keep the refresh timing above, so a hawk that is due now is still the press. Aimed Shot is not held back because Serpent Sting or a hawk comes due during the cast.
+Hawk and Arcane Shot keep the refresh timing above, so a hawk that is due now is still the press. Aimed Shot starts when it is ready, even if Serpent Sting or a hawk comes due during the cast.
 
 Hawks are tracked from your Summon Hawk casts and the game's totem-slot events (same approach as HawkTimer). HawkTimer can keep running for hawk bars; Rotator does not draw those bars.
 
