@@ -24,6 +24,11 @@ local function defaultTrue()
   return true
 end
 
+local function defaultFalse()
+  if Settings.Default and Settings.Default.False ~= nil then return Settings.Default.False end
+  return false
+end
+
 local function getTrackSting()
   if ns.State and ns.State.TrackSting then return ns.State.TrackSting() end
   return not RotatorDB or RotatorDB.sting ~= false
@@ -90,6 +95,21 @@ local function setHudScale(value)
     RotatorDB = RotatorDB or {}
     RotatorDB.hud = RotatorDB.hud or {}
     RotatorDB.hud.scale = value
+  end
+end
+
+local function getShowNextIcon()
+  local hud = RotatorDB and RotatorDB.hud
+  return hud and hud.showNextIcon == true
+end
+
+local function setShowNextIcon(value)
+  if ns.HUD and ns.HUD.SetShowNextIcon then
+    ns.HUD.SetShowNextIcon(value and true or false)
+  else
+    RotatorDB = RotatorDB or {}
+    RotatorDB.hud = RotatorDB.hud or {}
+    RotatorDB.hud.showNextIcon = value and true or false
   end
 end
 
@@ -235,6 +255,7 @@ function Options.Refresh()
     pcall(Settings.NotifyUpdate, "Rotator_Mode")
     pcall(Settings.NotifyUpdate, "Rotator_HudLocked")
     pcall(Settings.NotifyUpdate, "Rotator_HudScale")
+    pcall(Settings.NotifyUpdate, "Rotator_ShowNextIcon")
     pcall(Settings.NotifyUpdate, "Rotator_TestMode")
     pcall(Settings.NotifyUpdate, "Rotator_PressBorderColor")
     pcall(Settings.NotifyUpdate, "Rotator_NextBorderColor")
@@ -339,6 +360,16 @@ function Options.Init()
     end
     Settings.CreateSlider(cat, scaleSetting, sliderOptions, "Same as /rotator scale 50-200.")
   end
+
+  local nextIconSetting = Settings.RegisterProxySetting(
+    cat, "Rotator_ShowNextIcon", varTypeBool(), "Next action icon", defaultFalse(),
+    getShowNextIcon, setShowNextIcon
+  )
+  Settings.CreateCheckbox(
+    cat, nextIconSetting,
+    "Shows one large icon for the spell to press now, near your character. "
+      .. "The plan HUD stays as it is. Unlock the HUD to drag the icon."
+  )
 
   if layout and layout.AddInitializer and CreateSettingsButtonInitializer then
     pcall(function()

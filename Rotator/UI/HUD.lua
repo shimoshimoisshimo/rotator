@@ -8,10 +8,14 @@ local Keybinds = ns.Keybinds
 
 local root, mainBtn, queueBtns, cdBtns, rangeText, prepullText, stingOffText
 local trackBox, trackRuler, trackCells
+local nextFrame, nextBtn, nextLabel
 local unlocked = false
 local cdShown = -1
 local CD_SIZE = 32
 local CD_GAP = 8
+local NEXT_SIZE = 88
+local NEXT_DEFAULT_X = 0
+local NEXT_DEFAULT_Y = 80
 
 local RANGE_LABEL = {
   dead = "DEADZONE",
@@ -52,7 +56,18 @@ local function db()
   if type(hud.nextColor) ~= "table" then
     hud.nextColor = copyColor(nil, DEFAULT_NEXT_COLOR)
   end
+  if hud.showNextIcon == nil then
+    hud.showNextIcon = false
+  end
+  if type(hud.nextPoint) ~= "string" then hud.nextPoint = "CENTER" end
+  if type(hud.nextRelativePoint) ~= "string" then hud.nextRelativePoint = "CENTER" end
+  if type(hud.nextX) ~= "number" then hud.nextX = NEXT_DEFAULT_X end
+  if type(hud.nextY) ~= "number" then hud.nextY = NEXT_DEFAULT_Y end
   return hud
+end
+
+local function nextIconEnabled()
+  return db().showNextIcon == true
 end
 
 local MOVE_LABEL = {
@@ -1274,6 +1289,48 @@ local function updateStingOffHint(s)
   end
 end
 
+local function hideNextAction()
+  if nextFrame then nextFrame:Hide() end
+end
+
+--- Large single icon near the character: the spell to press now.
+-- Separate from the plan HUD. Off until the options checkbox turns it on.
+local function updateNextAction(key, ready, readyAt, now, outOfRange, expiring, expiresIn, state, label)
+  if not nextFrame or not nextIconEnabled() then
+    hideNextAction()
+    return
+  end
+  if not key then
+    if nextBtn then setIcon(nextBtn, nil) end
+    if nextLabel then nextLabel:Hide() end
+    if unlocked then
+      nextFrame:Show()
+    else
+      nextFrame:Hide()
+    end
+    return
+  end
+  nextFrame:Show()
+  setIcon(nextBtn, key, ready, readyAt, now, outOfRange, expiring, expiresIn, state)
+  if nextLabel then
+    local text = label or (Data.SPELL_NAMES and Data.SPELL_NAMES[key])
+    if text and text ~= "" then
+      nextLabel:SetText(text)
+      nextLabel:Show()
+    else
+      nextLabel:Hide()
+    end
+  end
+end
+
+local function applyNextActionMouse()
+  if not nextFrame then return end
+  nextFrame:EnableMouse(unlocked)
+  if unlocked then
+    nextFrame:RegisterForDrag("LeftButton")
+  end
+end
+
 local function layoutCooldownRow(n)
   if not root or not cdBtns then return end
   local step = CD_SIZE + CD_GAP
@@ -1417,6 +1474,7 @@ function HUD.Refresh()
   if not root then return end
   if not shouldShow() then
     root:Hide()
+    hideNextAction()
     pressKey = nil
     nextKey = nil
     updateTrackBorders(nil)
@@ -1466,6 +1524,7 @@ function HUD.Refresh()
       setQueueIcon(queueBtns[i], q and q.key, q and q.outOfRange, q and q.expiring, q and q.expiresIn, s, now)
     end
     updateRangeLabel(s, { outOfRange = preOor })
+    updateNextAction(pre, not preOor, now, now, preOor, false, nil, s, Data.SPELL_NAMES[pre])
   else
     local moveLabel = sug and MOVE_LABEL[sug.key]
     if prepullText then
@@ -1478,9 +1537,11 @@ function HUD.Refresh()
     end
     if sug then
       setIcon(mainBtn, sug.key, sug.ready, sug.readyAt, now, sug.outOfRange, sug.expiring, sug.expiresIn, s)
+      updateNextAction(sug.key, sug.ready, sug.readyAt, now, sug.outOfRange, sug.expiring, sug.expiresIn, s, moveLabel)
     else
       clearWashes(mainBtn)
       mainBtn:Hide()
+      updateNextAction(nil)
     end
     nextKey = queue and queue[2] and queue[2].key
     for i = 1, 2 do
@@ -1513,23 +1574,37 @@ function HUD.SetLocked(lock)
       root:RegisterForDrag("LeftButton")
     end
   end
+  applyNextActionMouse()
 end
 
 function HUD.SetScale(scale)
   scale = math.max(0.5, math.min(2.0, scale))
   db().scale = scale
   if root then root:SetScale(scale) end
+  if nextFrame then nextFrame:SetScale(scale) end
+end
+
+function HUD.SetShowNextIcon(on)
+  db().showNextIcon = on and true or false
+  HUD.Refresh()
 end
 
 function HUD.Reset()
   local d = db()
   d.point, d.relativePoint, d.x, d.y = "CENTER", "CENTER", 0, -180
+  d.nextPoint, d.nextRelativePoint = "CENTER", "CENTER"
+  d.nextX, d.nextY = NEXT_DEFAULT_X, NEXT_DEFAULT_Y
   d.scale = 1
   d.locked = true
   if root then
     root:ClearAllPoints()
     root:SetPoint("CENTER", UIParent, "CENTER", 0, -180)
     root:SetScale(1)
+  end
+  if nextFrame then
+    nextFrame:ClearAllPoints()
+    nextFrame:SetPoint("CENTER", UIParent, "CENTER", NEXT_DEFAULT_X, NEXT_DEFAULT_Y)
+    nextFrame:SetScale(1)
   end
   HUD.SetLocked(true)
   HUD.Refresh()
@@ -1597,6 +1672,35 @@ function HUD.Init()
   rangeText:SetJustifyH("CENTER")
   rangeText:SetTextColor(0.95, 0.25, 0.2)
   rangeText:Hide()
+
+  nextFrame = CreateFrame("Frame", "RotatorNextAction", UIParent)
+  nextFrame:SetSize(NEXT_SIZE, NEXT_SIZE + 18)
+  nextFrame:SetPoint(d.nextPoint, UIParent, d.nextRelativePoint, d.nextX, d.nextY)
+  nextFrame:SetScale(d.scale or 1)
+  nextFrame:SetMovable(true)
+  nextFrame:SetClampedToScreen(true)
+  nextFrame:SetFrameStrata("HIGH")
+  nextFrame:RegisterForDrag("LeftButton")
+  nextFrame:SetScript("OnDragStart", function(self)
+    if unlocked then self:StartMoving() end
+  end)
+  nextFrame:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    local point, _, rel, x, y = self:GetPoint(1)
+    local hud = db()
+    hud.nextPoint, hud.nextRelativePoint, hud.nextX, hud.nextY = point, rel, x, y
+  end)
+  nextBtn = makeIcon(nextFrame, NEXT_SIZE)
+  nextBtn:SetPoint("TOP", nextFrame, "TOP", 0, 0)
+  if nextBtn.hotkey and nextBtn.hotkey.SetFontObject then
+    pcall(nextBtn.hotkey.SetFontObject, nextBtn.hotkey, "NumberFontNormal")
+  end
+  nextLabel = nextFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  nextLabel:SetPoint("TOP", nextBtn, "BOTTOM", 0, -2)
+  nextLabel:SetJustifyH("CENTER")
+  nextLabel:Hide()
+  nextFrame:Hide()
+  applyNextActionMouse()
 
   local ticker = CreateFrame("Frame", nil, root)
   local elapsed = 0
