@@ -246,6 +246,8 @@ Data.DEFAULTS = {
   multi_cd = 10.0,      -- Multi-Shot; a press locks Aimed for this long, and vice versa for aimed_cd
   sniper_cast = 4.0,
   sniper_cd = 15.0,
+  sniper_range_duration = 10.0, -- next 3 shots reach +10 yd (to 45) for this long
+  sniper_range_charges = 3,
   sting_duration = 15.0,
   -- Suggest Serpent Sting this many seconds before the cast-timer expires (CDM is boolean-only).
   sting_refresh = 2.0,

@@ -51,6 +51,9 @@ local state = {
   hasElunesLight = true, -- night elf racial; cleared if the spell is not known
   rapidFireUntil = 0, -- attack-speed buff; 0 means down. Cast stamp, else tracked bar.
   rapidFireHold = false, -- already opened a window; don't start another until the bar drops
+  sniperRangeUntil = 0, -- Sniper Shot range buff; 0 means down
+  sniperRangeCharges = 0, -- remaining shots that keep the +10 yd range
+  sniperRangeHold = false, -- already opened a window from a CDM sighting
   hasAspectHawk = true,
   aspectHawkActive = false, -- tracked buff, else aura scan / cast
   trueshotActive = false,   -- tracked bar, else aura scan / cast
@@ -706,6 +709,42 @@ local function refreshRapidFire(now)
   end
 end
 
+local function refreshSniperRange(now)
+  now = now or (GetTime and GetTime() or 0)
+  -- Do not use trackedAura(): that grace is keyed off lastCast, which for Sniper
+  -- is the start of a 4s cast, before the range buff exists.
+  local tracked = CDM and CDM.IsTrackedAuraActive and CDM.IsTrackedAuraActive(SPELLS.SNIPER)
+  if tracked == false then
+    -- Bar can lag the landing by a moment. Keep a window we just opened.
+    local untilAt = state.sniperRangeUntil or 0
+    local dur = (state.timings and state.timings.sniper_range_duration)
+      or Data.DEFAULTS.sniper_range_duration or 10
+    if untilAt > now and (untilAt - now) > (dur - 1.5) then
+      return
+    end
+    state.sniperRangeUntil = 0
+    state.sniperRangeCharges = 0
+    state.sniperRangeHold = false
+    return
+  end
+  -- Tracked bar says the range buff is up, and we never saw the cast.
+  -- One 10s window from this sighting; the bar (or the shot count) clears it.
+  if tracked == true and not state.sniperRangeHold and (state.sniperRangeUntil or 0) <= now then
+    local dur = (state.timings and state.timings.sniper_range_duration)
+      or Data.DEFAULTS.sniper_range_duration or 10
+    state.sniperRangeUntil = now + dur
+    if (state.sniperRangeCharges or 0) <= 0 then
+      state.sniperRangeCharges = (state.timings and state.timings.sniper_range_charges)
+        or Data.DEFAULTS.sniper_range_charges or 3
+    end
+    state.sniperRangeHold = true
+  end
+  if (state.sniperRangeUntil or 0) > 0 and state.sniperRangeUntil <= now then
+    state.sniperRangeUntil = 0
+    state.sniperRangeCharges = 0
+  end
+end
+
 local function refreshTrueshot()
   refreshKnownSpells()
   refreshSpec()
@@ -1020,6 +1059,7 @@ local function syncCDM()
   state.cdm = {
     [SPELLS.MARK] = CDM.IsTrackedAuraActive(SPELLS.MARK),
     [SPELLS.STING] = CDM.IsTrackedAuraActive(SPELLS.STING),
+    [SPELLS.SNIPER] = CDM.IsTrackedAuraActive(SPELLS.SNIPER),
   }
   -- The target's own debuffs beat the bar, which can show a mark on another mob.
   local mark = readTargetMark()
@@ -1101,6 +1141,9 @@ local function syncRange()
   end
   Range.Refresh()
   state.range = Range.Snapshot()
+  if Priority.applySniperRange then
+    Priority.applySniperRange(state, GetTime and GetTime() or 0)
+  end
 end
 
 --- Forever hides UnitPower mana; IsSpellUsable's second return is a plain OOM flag.
@@ -1266,6 +1309,11 @@ local function onCastSucceeded(spellID)
   if key == SPELLS.RAPID_FIRE then
     state.rapidFireUntil = now + (t.rapid_fire_duration or 15)
     state.rapidFireHold = true
+  end
+  -- Range buff starts when Sniper Shot lands. Shots that consume it are stamped here
+  -- so the next range check sees the remaining charges.
+  if Priority.noteSniperRangeCast then
+    Priority.noteSniperRangeCast(state, key, now)
   end
   local previous = state.lastCast[key]
   local castLen = (key == SPELLS.AIMED and t.aimed_cast) or (key == SPELLS.SNIPER and t.sniper_cast)
@@ -1462,6 +1510,7 @@ function State.Get()
   refreshAspectHawk()
   refreshTrueshot()
   refreshRapidFire(now)
+  refreshSniperRange(now)
   learnTooltipCooldowns()
   syncCDM()
   local missed = Priority.resolveDebuffBars(state, now)
@@ -1480,6 +1529,7 @@ function State.Evaluate(now)
   syncHawks(now)
   refreshTrueshot()
   refreshRapidFire(now)
+  refreshSniperRange(now)
   syncCDM()
   local missed = Priority.resolveDebuffBars(state, now)
   if missed and ns.Probe then ns.Probe.note(missed .. " immune") end

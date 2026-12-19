@@ -25,6 +25,7 @@ Tracked Buffs works the same way. Rotator only needs the bar's on/off state.
 | Hunter's Mark | Whether Mark is on the current target. If the bar stays down after the cast, that target is treated as immune for the rest of the fight. |
 | Serpent Sting | Whether Sting is on the target, including when it falls off early. The same immune check as Mark. |
 | Rapid Fire | Whether the attack-speed buff is up. Aimed Shot and Sniper Shot use the shorter cast only while this is up. |
+| Sniper Shot | The range buff after Sniper Shot lands. For 10 seconds the next 3 shots reach 45 yd. Rotator will not suggest a boosted shot if that buff would expire before it goes off. |
 | Aspect of the Hawk | Pre-pull skips Aspect when it is already on you. |
 | Trueshot Aura | Beast Mastery skips Trueshot while it is already up. |
 | Expose Prey | Survival Melee. The buff that opens Mongoose Bite. |
@@ -135,9 +136,9 @@ Melee range comes from the client's range check for Raptor Strike (then Wing Cli
 
 Aimed Shot also waits if Arcane Shot would be ready before the cast ends. Aimed Shot and Multi-Shot share a cooldown, so either press locks both. Multi-Shot is not in this list.
 
-**Range / dead zone:** Forever uses the vanilla hunter rule. Arcane Shot, Aimed Shot, and Serpent Sting need 8–35 yd (Auto Shot window). Hunter's Mark, Summon Hawk, and Aspects have no minimum range — only a max. In the dead zone or melee, Rotator prefers Hawk/Mark over deadzone shots. `/rotator range` prints what the client reports.
+**Range / dead zone:** Forever uses the vanilla hunter rule. Arcane Shot, Aimed Shot, and Serpent Sting need 8–35 yd (Auto Shot window). Sniper Shot reaches 45 yd. After Sniper Shot lands, the next 3 shots also reach 45 yd for 10 seconds. A boosted shot is left out if that buff would expire before it goes off. Hunter's Mark, Summon Hawk, and Aspects have no minimum range — only a max. In the dead zone or melee, Rotator prefers Hawk/Mark over deadzone shots. `/rotator range` prints what the client reports.
 
-Hunter's Mark, Serpent Sting, Rapid Fire, Aspect of the Hawk, and Trueshot Aura are read from the Cooldown Manager. The setup is in [Cooldown Manager](#cooldown-manager).
+Hunter's Mark, Serpent Sting, Rapid Fire, Sniper Shot's range buff, Aspect of the Hawk, and Trueshot Aura are read from the Cooldown Manager. The setup is in [Cooldown Manager](#cooldown-manager).
 
 ## Calibration
 

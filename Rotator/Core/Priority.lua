@@ -6,6 +6,9 @@ local Data = ns.Data
 
 local SPELLS = Data.SPELLS
 
+-- Defined later; Sniper range checks need the press/finish times.
+local spellReadyTime, isCastTime, finishTime
+
 local function copyTable(t)
   if type(t) ~= "table" then return t end
   local out = {}
@@ -510,10 +513,87 @@ function Priority.hawkExpiresIn(state, now)
   return nil
 end
 
+--- Sniper Shot's range buff: next 3 shots reach 45 yd for 10s after it lands.
+local SNIPER_RANGE_SHOTS = {
+  [SPELLS.STING] = true,
+  [SPELLS.ARCANE] = true,
+  [SPELLS.AIMED] = true,
+  [SPELLS.MULTI] = true,
+}
+
+local function sniperRangeUntil(state)
+  local untilAt = state and state.sniperRangeUntil
+  if type(untilAt) == "number" then return untilAt end
+  return 0
+end
+
+function Priority.sniperRangeActive(state, now)
+  now = now or (state and state.evalNow) or 0
+  if not state then return false end
+  local charges = state.sniperRangeCharges
+  if type(charges) == "number" and charges <= 0 then return false end
+  if sniperRangeUntil(state) > now then return true end
+  if state.cdm and state.cdm[SPELLS.SNIPER] == true then return true end
+  return false
+end
+
+--- True when this shot can use the 45 yd window: buff up, and it would still
+-- be up when the shot goes off (press for instants, end of cast for Aimed).
+local function sniperRangeCovers(state, key, now)
+  if not SNIPER_RANGE_SHOTS[key] then return false end
+  now = now or (state and state.evalNow) or 0
+  if not Priority.sniperRangeActive(state, now) then return false end
+  local untilAt = sniperRangeUntil(state)
+  if untilAt <= 0 then return true end -- CDM says up; remaining time unknown
+  local when
+  if isCastTime(key) then
+    when = finishTime(state, key, now)
+  else
+    when = spellReadyTime(state, key, now)
+  end
+  return untilAt + 0.05 >= when
+end
+
+--- While the buff is up, past Auto Shot but still inside Sniper's 45 yd,
+-- treat the boosted shots as in range for the HUD snapshot.
+function Priority.applySniperRange(state, now)
+  local range = state and state.range
+  if not range or type(range.inRange) ~= "table" then return end
+  now = now or 0
+  if range.shoot == true or range.band ~= "far" then return end
+  if range.inRange[SPELLS.SNIPER] ~= true then return end
+  if not Priority.sniperRangeActive(state, now) then return end
+  for key in pairs(SNIPER_RANGE_SHOTS) do
+    range.inRange[key] = true
+  end
+end
+
+--- Stamp the range buff when Sniper lands, and spend a charge on each boosted shot.
+function Priority.noteSniperRangeCast(state, key, at)
+  if not state or not key then return end
+  at = at or 0
+  local t = timings(state)
+  if key == SPELLS.SNIPER then
+    state.sniperRangeUntil = at + (t.sniper_range_duration or 10)
+    state.sniperRangeCharges = t.sniper_range_charges or 3
+    state.sniperRangeHold = true
+    return
+  end
+  if not SNIPER_RANGE_SHOTS[key] then return end
+  if not Priority.sniperRangeActive(state, at) then return end
+  local charges = (state.sniperRangeCharges or 0) - 1
+  state.sniperRangeCharges = charges
+  if charges <= 0 then
+    state.sniperRangeUntil = 0
+    state.sniperRangeCharges = 0
+  end
+end
+
 --- true if usable at current range. nil/missing range data = assume in range (offline tests).
 local function spellInRange(state, key)
   local range = state.range
   if not range then return true end
+  local now = state.evalNow or 0
 
   -- Auto Shot window includes deadzone shots even when a big hitbox also
   -- reports melee. Only suppress them when Auto Shot itself is false.
@@ -521,10 +601,21 @@ local function spellInRange(state, key)
     if range.shoot == true then
       -- in the 8–35 yd window
     elseif range.shoot == false then
+      -- Past 35 yd: only while Sniper's range buff still covers this shot.
+      if range.band == "far" and range.inRange and range.inRange[SPELLS.SNIPER]
+          and sniperRangeCovers(state, key, now) then
+        return true
+      end
       return false
     else
       local band = range.band
-      if band == "dead" or band == "melee" or band == "far" then return false end
+      if band == "dead" or band == "melee" then return false end
+      if band == "far" then
+        if range.inRange and range.inRange[SPELLS.SNIPER] and sniperRangeCovers(state, key, now) then
+          return true
+        end
+        return false
+      end
     end
   end
 
@@ -571,7 +662,7 @@ local function isMoveKey(key)
 end
 Priority.isMoveKey = isMoveKey
 
-local function spellReadyTime(state, key, now)
+spellReadyTime = function(state, key, now)
   -- Raptor Strike waits for its own cooldown only; it goes off on the next swing.
   if isOffGcd(key) then
     return math.max(now, readyAt(state, key, now))
@@ -609,14 +700,14 @@ local function castLength(state, key, at)
   return window + (base - done)
 end
 
-local function isCastTime(key)
+isCastTime = function(key)
   return key == SPELLS.AIMED or key == SPELLS.SNIPER
 end
 
 -- When this spell stops occupying the player if started at the earliest legal moment.
 -- Includes the global cooldown and the spell's own cooldown, then the longer of
 -- the cast and the GCD. A hasted Aimed Shot can end before the GCD does.
-local function finishTime(state, key, now)
+finishTime = function(state, key, now)
   local tm = timings(state)
   local start = spellReadyTime(state, key, now)
   local gcd = tm.gcd or 1.5
@@ -715,6 +806,7 @@ end
 function Priority.evaluate(state, now)
   now = now or 0
   state = state or {}
+  state.evalNow = now
 
   -- During Aimed or Sniper, show what follows after the cast lands.
   if isCastTime(state.castingKey) and (state.castingUntil or 0) > now then
@@ -1045,6 +1137,9 @@ function Priority.evaluateMeleeAt(state, now)
 end
 
 function Priority.evaluateAt(state, now)
+  now = now or 0
+  state = state or {}
+  state.evalNow = now
   if state.melee then
     return Priority.evaluateMeleeAt(state, now)
   end
@@ -1214,6 +1309,15 @@ function Priority.applyCast(state, key, castTime, now)
   if key == SPELLS.RAPID_FIRE then
     state.rapidFireUntil = castTime + (t.rapid_fire_duration or 15)
   end
+
+  -- Sniper's range buff starts when the shot lands; boosted shots spend a charge.
+  if key == SPELLS.SNIPER then
+    local land = castTime + (castLength(state, key, castTime) or 0)
+    Priority.noteSniperRangeCast(state, key, land)
+  else
+    Priority.noteSniperRangeCast(state, key, castTime)
+  end
+  Priority.applySniperRange(state, castTime)
 
   if key == SPELLS.MARK or key == SPELLS.STING then
     local guid = state.targetGUID or "target"
