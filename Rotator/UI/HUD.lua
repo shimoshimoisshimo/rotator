@@ -586,6 +586,25 @@ end
 
 local applyCdAnim
 
+-- The clock swipe lives on a child Cooldown frame, which draws after the icon's
+-- own regions. Keep the remaining-time label on a still higher child frame.
+local function raiseCdNumber(btn)
+  if not btn or not btn.cdText or not btn.cdText.SetFrameLevel then return end
+  local base = 0
+  if btn.GetFrameLevel then
+    base = btn:GetFrameLevel() or 0
+  end
+  if btn.cd and btn.cd.GetFrameLevel then
+    local level = btn.cd:GetFrameLevel()
+    if type(level) == "number" and level > base then base = level end
+  end
+  if btn.borderFrame and btn.borderFrame.GetFrameLevel then
+    local level = btn.borderFrame:GetFrameLevel()
+    if type(level) == "number" and level > base then base = level end
+  end
+  pcall(btn.cdText.SetFrameLevel, btn.cdText, base + 2)
+end
+
 local function applyIconChrome(btn)
   if not btn then return end
   local style = chromeStyle(btn._chromeKind)
@@ -631,6 +650,7 @@ local function applyIconChrome(btn)
   if btn.rem and btn.rem.SetDrawLayer then
     pcall(btn.rem.SetDrawLayer, btn.rem, "OVERLAY", 7)
   end
+  raiseCdNumber(btn)
   placeRem(btn)
   if btn.slotBorder and btn.slotBorder.SetDrawLayer then
     pcall(btn.slotBorder.SetDrawLayer, btn.slotBorder, "OVERLAY", 3)
@@ -750,7 +770,11 @@ local function makeIcon(parent, size, chromeKind)
   end
   btn.hotkey:Hide()
 
-  btn.rem = btn:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+  btn.cdText = CreateFrame("Frame", nil, btn)
+  btn.cdText:SetAllPoints()
+  btn.cdText:EnableMouse(false)
+
+  btn.rem = btn.cdText:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
   btn.rem:SetPoint("BOTTOM", btn, "BOTTOM", 0, 2)
   btn.rem:SetJustifyH("CENTER")
   btn.rem:SetTextColor(1, 0.85, 0.3)
