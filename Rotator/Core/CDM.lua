@@ -42,6 +42,21 @@ local function wantSpellIDs(key)
   if key == Data.SPELLS.RAPID_FIRE then
     return { [Data.SPELL_IDS.rapid_fire] = true }
   end
+  if key == Data.SPELLS.OVERPOWER_WINDOW then
+    return { [Data.SPELL_IDS.overpower_window] = true }
+  end
+  if key == Data.SPELLS.WINDFURY_TOTEM then
+    return Data.WINDFURY_TOTEM_IDS
+  end
+  if key == Data.SPELLS.EXPOSE_ARMOR then
+    return Data.EXPOSE_ARMOR_IDS
+  end
+  if key == Data.SPELLS.BATTLE_SHOUT then
+    return Data.BATTLE_SHOUT_IDS
+  end
+  if key == Data.SPELLS.REND then
+    return Data.REND_IDS
+  end
   -- Survival melee: Aspect of the Beast ranks, and the single-id buffs
   -- (Expose Prey, Defensive State, Strider Kick's speed).
   if Data.RANK_IDS and Data.RANK_IDS[key] then

@@ -1,8 +1,8 @@
 # Rotator
 
-Live priority HUD for **World of Warcraft: Forever** hunters.
+Live priority HUD for **World of Warcraft: Forever** hunters and Fury warriors.
 
-Shows what to press next for Beast Mastery Turret ([toxickevinferm guide](https://toxickevinferm.github.io/hunter-guide/guide/?build=bm-turret), `turret-hawk`), for Marksmanship, and for Survival Melee ([wowsims Forever](https://www.wowsims.com/forever/hunter/dps/) "Melee" rotation). Display only — it never casts, targets, or clicks for you.
+Shows what to press next for Beast Mastery Turret ([toxickevinferm guide](https://toxickevinferm.github.io/hunter-guide/guide/?build=bm-turret), `turret-hawk`), for Marksmanship, for Survival Melee ([wowsims Forever](https://www.wowsims.com/forever/hunter/dps/) "Melee" rotation), and for Fury Warrior ([wowsims Forever](https://www.wowsims.com/forever/warrior/dps/) dual-wield and two-hand APLs). Display only — it never casts, targets, or clicks for you.
 
 Docs site (static, under `docs/`): enable **Settings → Pages → Deploy from a branch → `main` / `/docs`**.
 
@@ -32,6 +32,12 @@ Tracked Buffs works the same way. Rotator only needs the bar's on/off state.
 | Defensive State | Survival Melee. The buff you get after you dodge; it also opens Mongoose Bite. |
 | Strider Kick | Survival Melee. The speed buff. While it is up and Serpent Sting is down, Rotator says **BACK OUT FOR STING**. |
 | Aspect of the Beast | Survival Melee pre-pull skips Aspect when it is already on you. |
+| Battle Shout | Fury Warrior. Whether your shout is up. |
+| Overpower (Bloodthrill window) | Fury Warrior. The dodge window that opens Overpower. |
+| Rend | Fury Warrior. Whether Rend is on the target. |
+| Windfury Totem | Fury Warrior. Hamstring weave only while this is up. |
+| Death Wish | Fury Warrior. The buff while Death Wish is active (optional). |
+| Expose Armor | Fury Warrior. Skip Sunder while this is on the target. |
 
 Summon Hawk does not come from the Cooldown Manager. Hawks are tracked from your casts and the game's totem slots.
 
@@ -48,6 +54,7 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 | Rapid Fire | The Rapid Fire icon on the cooldown row. |
 | Elune's Light | The Elune's Light icon on the cooldown row. Night elf racial. Skip it on other races. |
 | Raptor Strike, Mongoose Bite, Strider Kick, Immolation Trap | Survival Melee. When each is ready. |
+| Bloodthirst, Whirlwind, Death Wish, Overpower, Spearing Strike, Reckless Swings, Bloodrage, Berserker Rage, Charge, Intercept | Fury Warrior. When each is ready. |
 
 ### Check
 
@@ -67,6 +74,7 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 | `/rotator probe off` | Stop recording |
 | `/rotator range` | Print Auto Shot / deadzone / melee / per-spell range |
 | `/rotator melee` | Print Survival Melee inputs: Strider Kick buff, Serpent Sting, Mongoose windows, current suggestion |
+| `/rotator fury` | Print Fury Warrior inputs: rage, stance, weapon, Sunder, Execute, current suggestion |
 | `/rotator mode auto\|melee\|ranged` | Survival Melee plan. `auto` (default) uses it when Survival has strictly the most points |
 | `/rotator sting [on\|off]` | Serpent Sting in the priority plan. No arg toggles. Works in combat. HUD shows a muted **STING OFF** while it is disabled. Also Esc → Options → AddOns → Rotator, Key Bindings → Rotator, or a `/rotator sting` macro |
 | `/rotator options` | Open the Rotator options panel (same as Esc → Options → AddOns → Rotator). Includes the next action icon and current/next action-bar border colors |
@@ -83,7 +91,7 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 - **Appearance** — skin (Classic, Flat, Dark, Blizzard), border (Normal, Thin, None), cooldown swipe or sweep, keybind font, size in pixels, outline, position, and whether the keybind is shown. Separate pages for the plan HUD and the next action icon. Esc → Options → AddOns → Rotator.
 - **HUD preview** — with no target, walks the current plan in priority order, including cooldown sweeps and Serpent Sting refreshes, so skin, border, and font can be checked. Esc → Options → AddOns → Rotator → HUD, or `/rotator preview`.
 - **Action-bar borders** — current press (default green) and next spell (default amber). Colors are under Esc → Options → AddOns → Rotator → Highlights.
-- **Cooldown row** — Raptor Strike (Survival Melee), Rapid Fire and Elune's Light. These never take the main icon. Keybinds included.
+- **Cooldown row** — Raptor Strike (Survival Melee), Rapid Fire and Elune's Light, or Death Wish (Fury). These never take the main icon. Keybinds included.
 - **Pre-pull** — Aspect of the Hawk → Trueshot Aura → Hunter's Mark when out of combat with a live hostile
 - **Range** — Forever Auto Shot window (8–35 yd). Label shows **DEAD ZONE** / **TOO FAR** / **MELEE** when relevant
 
@@ -130,6 +138,32 @@ A spell further down is shown when the one above it is still on cooldown; the pl
 
 Melee range comes from the client's range check for Raptor Strike (then Wing Clip, then Mongoose Bite). The label shows **MELEE** inside 5 yd and **DEADZONE** at 5–8 yd. Pre-pull is Hunter's Mark, then Aspect of the Beast.
 
+### Fury Warrior
+
+Single target, from the wowsims Forever dual-wield and two-hand Fury APLs. The main hand chooses the list: a two-hander uses the 2H thresholds, anything else uses dual-wield. AoE (Sweeping Strikes, Cleave, multi Whirlwind), potions, trinkets, engineering, racials, and Recklessness stay out of the HUD.
+
+Outside melee range the HUD says **WALK IN**. Heroic Strike is a next-swing queue: it does not spend the global cooldown, and it is not suggested again while already queued.
+
+1. Sunder Armor until 5 stacks (Help). Skip while Expose Armor is visible.
+2. Death Wish when ready.
+3. Overpower weave when the dodge window is up, rage is at least 5, and rage is at or below 40 (dual-wield) / 70 (two-hand). Battle Stance first if needed.
+4. Spearing Strike on a two-hander when Bloodthirst and Whirlwind are both at least one GCD away. The Battle Stance swap is only for Dragonkin or Giants; once in Battle Stance, Spearing Strike itself is the press. Dual-wield skips it.
+5. Whirlwind.
+6. Execute when the client says it is usable.
+7. Bloodthirst.
+8. Heroic Strike when not queued: dual-wield at 40 rage (or above 60 while Bloodthirst and Whirlwind are delayed); two-hand at 70 rage.
+9. Rend weave when Rend is missing, rage is at least 10, not in execute, and rage is at or below 40 dual-wield / 30 two-hand. Battle Stance first if needed.
+10. Berserker Stance when Battle Stance is up and neither Overpower nor Rend is wanted.
+11. Hamstring weave while Windfury Totem is up (dual-wield also waits on the Bloodthirst/Whirlwind delay).
+12. Reckless Swings.
+13. Bloodrage when rage is under 90 (fight length is unknown, so remaining-time rules are skipped).
+14. Berserker Rage on the same delay when Improved Berserker Rage is known.
+15. Battle Shout when missing or inside the last 10 seconds.
+
+Pre-pull: Berserker Rage → Bloodrage → Battle Shout → Reckless Swings → Charge (Battle Stance) or Intercept (Berserker Stance).
+
+`/rotator fury` prints whether rage was readable. If combat hides rage, the numeric dump and weave caps cannot be applied.
+
 ### Marksmanship
 
 In-combat order from the wowsims Forever Turret rotation. Cooldowns and pre-pull stay with the player.
@@ -166,6 +200,11 @@ Cast each tracked spell once **out of combat** (any hostile target is fine) so R
 - Hunter's Mark from another hunter is not seen in combat.
 - Mana is not modelled.
 - Racial, potion, and pet attack are not shown. Tip: put `/petattack` on your Serpent Sting or Summon Hawk macro.
+- Fury: if combat hides rage, Heroic Strike dumps and weave caps cannot use the APL numbers. `/rotator fury` prints whether rage was readable.
+- Fury: Sunder stacks from another warrior, and Expose Armor, are only skipped when the client lets Rotator see them.
+- Fury: Battle Shout from another warrior is the same problem as Trueshot — a tracked bar usually means your own shout.
+- Fury: Windfury Totem that cannot be read skips Hamstring rather than weaving it blind.
+- Fury: fight length is unknown, so Bloodrage uses the rage rule and skips the sim's remaining-time checks.
 
 ## Offline tests
 
@@ -173,6 +212,7 @@ Cast each tracked spell once **out of combat** (any hostile target is fine) so R
 luajit tests/priority_spec.lua
 luajit tests/hawks_spec.lua
 luajit tests/melee_spec.lua
+luajit tests/fury_spec.lua
 ```
 
 ## License

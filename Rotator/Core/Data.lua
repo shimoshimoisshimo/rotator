@@ -37,6 +37,28 @@ Data.SPELLS = {
   TRACK_GIANTS = "track_giants",
   TRACK_HUMANOIDS = "track_humanoids",
   TRACK_UNDEAD = "track_undead",
+  -- Fury warrior (wowsims Forever fury.apl / fury_2h.apl)
+  BLOODTHIRST = "bloodthirst",
+  WHIRLWIND = "whirlwind",
+  EXECUTE = "execute",
+  HEROIC_STRIKE = "heroic_strike",
+  SUNDER = "sunder",
+  DEATH_WISH = "death_wish",
+  OVERPOWER = "overpower",
+  OVERPOWER_WINDOW = "overpower_window", -- Bloodthrill dodge window (1282733)
+  SPEARING_STRIKE = "spearing_strike",
+  REND = "rend",
+  HAMSTRING = "hamstring",
+  RECKLESS_SWINGS = "reckless_swings",
+  BLOODRAGE = "bloodrage",
+  BERSERKER_RAGE = "berserker_rage",
+  BATTLE_SHOUT = "battle_shout",
+  BATTLE_STANCE = "battle_stance",
+  BERSERKER_STANCE = "berserker_stance",
+  CHARGE = "charge",
+  INTERCEPT = "intercept",
+  EXPOSE_ARMOR = "expose_armor",
+  WINDFURY_TOTEM = "windfury_totem",
 }
 
 -- Max-rank IDs from the Forever hunter guide (icons / fallback matching).
@@ -69,6 +91,28 @@ Data.SPELL_IDS = {
   track_giants = 19882,
   track_humanoids = 19883,
   track_undead = 19884,
+  -- Fury warrior max ranks (forever-master spell_data_auto_gen)
+  bloodthirst = 23894,       -- r4
+  whirlwind = 1680,
+  execute = 20662,           -- r5
+  heroic_strike = 11567,     -- trainer r8; book r9 is 25286
+  sunder = 11597,            -- r5
+  death_wish = 12328,
+  overpower = 11585,         -- r4
+  overpower_window = 1282733,
+  spearing_strike = 1310222,
+  rend = 11574,              -- r7
+  hamstring = 7373,          -- r3
+  reckless_swings = 1329555,
+  bloodrage = 2687,
+  berserker_rage = 18499,
+  battle_shout = 11551,      -- trainer r6; book r7 is 25289
+  battle_stance = 2457,
+  berserker_stance = 2458,
+  charge = 11578,            -- r3
+  intercept = 20617,         -- r3
+  expose_armor = 11198,      -- r5
+  windfury_totem = 10612,    -- r3 aura the APL checks
 }
 
 -- All known Summon Hawk ranks in Forever.
@@ -138,6 +182,34 @@ Data.IMMOLATION_TRAP_IDS = {
 }
 Data.ASPECT_BEAST_IDS = { [13161] = true, [1299445] = true, [1299446] = true, [1299447] = true }
 
+-- Fury warrior ranks (forever-master sim/warrior/spell_data_auto_gen.go).
+Data.BLOODTHIRST_IDS = { [23881] = true, [23892] = true, [23893] = true, [23894] = true }
+Data.EXECUTE_IDS = { [5308] = true, [20658] = true, [20660] = true, [20661] = true, [20662] = true }
+Data.HEROIC_STRIKE_IDS = {
+  [78] = true, [284] = true, [285] = true, [1608] = true,
+  [11564] = true, [11565] = true, [11566] = true, [11567] = true, [25286] = true,
+}
+Data.SUNDER_IDS = { [7386] = true, [7405] = true, [8380] = true, [11596] = true, [11597] = true }
+Data.OVERPOWER_IDS = { [7384] = true, [7887] = true, [11584] = true, [11585] = true }
+Data.REND_IDS = {
+  [772] = true, [6546] = true, [6547] = true, [6548] = true,
+  [11572] = true, [11573] = true, [11574] = true,
+}
+Data.HAMSTRING_IDS = { [1715] = true, [7372] = true, [7373] = true }
+Data.BATTLE_SHOUT_IDS = {
+  [6673] = true, [5242] = true, [6192] = true,
+  [11549] = true, [11550] = true, [11551] = true, [25289] = true,
+}
+Data.CHARGE_IDS = { [100] = true, [6178] = true, [11578] = true }
+Data.INTERCEPT_IDS = { [20252] = true, [20616] = true, [20617] = true }
+Data.EXPOSE_ARMOR_IDS = {
+  [8647] = true, [8649] = true, [8650] = true, [11197] = true, [11198] = true,
+}
+Data.WINDFURY_TOTEM_IDS = {
+  [8512] = true, [8515] = true, [10613] = true, [10609] = true,
+  [10614] = true, [10612] = true,
+}
+
 -- Every multi-rank spell, by key. Used to resolve casts, keybinds and Cooldown Manager rows.
 Data.RANK_IDS = {
   hawk = Data.HAWK_IDS,
@@ -150,6 +222,18 @@ Data.RANK_IDS = {
   wing_clip = Data.WING_CLIP_IDS,
   immolation_trap = Data.IMMOLATION_TRAP_IDS,
   aspect_beast = Data.ASPECT_BEAST_IDS,
+  bloodthirst = Data.BLOODTHIRST_IDS,
+  execute = Data.EXECUTE_IDS,
+  heroic_strike = Data.HEROIC_STRIKE_IDS,
+  sunder = Data.SUNDER_IDS,
+  overpower = Data.OVERPOWER_IDS,
+  rend = Data.REND_IDS,
+  hamstring = Data.HAMSTRING_IDS,
+  battle_shout = Data.BATTLE_SHOUT_IDS,
+  charge = Data.CHARGE_IDS,
+  intercept = Data.INTERCEPT_IDS,
+  expose_armor = Data.EXPOSE_ARMOR_IDS,
+  windfury_totem = Data.WINDFURY_TOTEM_IDS,
 }
 
 -- Other aspects replace Hawk; matched by name prefix "Aspect of the".
@@ -195,6 +279,27 @@ Data.SPELL_NAMES = {
   track_giants = "Track Giants",
   track_humanoids = "Track Humanoids",
   track_undead = "Track Undead",
+  bloodthirst = "Bloodthirst",
+  whirlwind = "Whirlwind",
+  execute = "Execute",
+  heroic_strike = "Heroic Strike",
+  sunder = "Sunder Armor",
+  death_wish = "Death Wish",
+  overpower = "Overpower",
+  overpower_window = "Overpower",
+  spearing_strike = "Spearing Strike",
+  rend = "Rend",
+  hamstring = "Hamstring",
+  reckless_swings = "Reckless Swings",
+  bloodrage = "Bloodrage",
+  berserker_rage = "Berserker Rage",
+  battle_shout = "Battle Shout",
+  battle_stance = "Battle Stance",
+  berserker_stance = "Berserker Stance",
+  charge = "Charge",
+  intercept = "Intercept",
+  expose_armor = "Expose Armor",
+  windfury_totem = "Windfury Totem",
 }
 
 -- UnitCreatureType (English) -> tracking spell that Improved Tracking buffs.
@@ -273,6 +378,43 @@ Data.DEFAULTS = {
   -- Every trap locks the others. Learned from Immolation Trap's cooldown after
   -- another trap; until then Immolation Trap's own cooldown is used.
   trap_shared_cd = 0,
+  -- Fury warrior (forever-master spell data; tooltip learning overrides)
+  bloodthirst_cd = 6.0,
+  whirlwind_cd = 10.0,
+  death_wish_cd = 180.0,
+  overpower_cd = 5.0,
+  spearing_strike_cd = 15.0,
+  reckless_swings_cd = 15.0,
+  bloodrage_cd = 60.0,
+  berserker_rage_cd = 30.0,
+  stance_cd = 1.0,          -- shared stance category cooldown
+  charge_cd = 15.0,
+  intercept_cd = 30.0,
+  battle_shout_duration = 180.0,
+  battle_shout_refresh = 10.0,
+  rend_duration = 21.0,
+  sunder_duration = 30.0,
+  overpower_window_duration = 5.0,
+  -- Rage costs are full rage points (spell data stores tenths).
+  bloodthirst_rage = 30,
+  whirlwind_rage = 25,
+  heroic_strike_rage = 15,
+  sunder_rage = 15,
+  execute_rage = 15,
+  overpower_rage = 5,
+  rend_rage = 10,
+  hamstring_rage = 10,
+  spearing_strike_rage_gain = 15,
+  -- Dual-wield vs two-hand dump / weave caps from the Forever APLs.
+  hs_rage_dw = 40,
+  hs_rage_dw_delay = 60,
+  hs_rage_2h = 70,
+  hs_rage_2h_delay = 70,
+  overpower_rage_cap_dw = 40,
+  overpower_rage_cap_2h = 70,
+  rend_rage_cap_dw = 40,
+  rend_rage_cap_2h = 30,
+  bloodrage_rage_cap = 90,
 }
 
 --- Any trap other than Immolation Trap (Freezing, Frost, Explosive, ...).
@@ -294,6 +436,11 @@ Data.COOLDOWN_ROW = {
   Data.SPELLS.ELUNES_LIGHT,
 }
 
+-- Warrior cooldown row when the Fury plan is active.
+Data.FURY_COOLDOWN_ROW = {
+  Data.SPELLS.DEATH_WISH,
+}
+
 -- Tooltip-learned fields. Arcane Shot is its own key: Improved Arcane Shot
 -- does not shorten the shared Summon Hawk cooldown.
 Data.COOLDOWN_FIELDS = {
@@ -308,6 +455,18 @@ Data.COOLDOWN_FIELDS = {
   mongoose = "mongoose_cd",
   strider_kick = "strider_kick_cd",
   immolation_trap = "immolation_trap_cd",
+  bloodthirst = "bloodthirst_cd",
+  whirlwind = "whirlwind_cd",
+  death_wish = "death_wish_cd",
+  overpower = "overpower_cd",
+  spearing_strike = "spearing_strike_cd",
+  reckless_swings = "reckless_swings_cd",
+  bloodrage = "bloodrage_cd",
+  berserker_rage = "berserker_rage_cd",
+  charge = "charge_cd",
+  intercept = "intercept_cd",
+  battle_stance = "stance_cd",
+  berserker_stance = "stance_cd",
 }
 
 -- Need the target inside melee range (5 yd).
@@ -316,17 +475,44 @@ Data.MELEE_RANGE = {
   [Data.SPELLS.MONGOOSE] = true,
   [Data.SPELLS.WING_CLIP] = true,
   [Data.SPELLS.STRIDER_KICK] = true,
+  [Data.SPELLS.BLOODTHIRST] = true,
+  [Data.SPELLS.WHIRLWIND] = true,
+  [Data.SPELLS.EXECUTE] = true,
+  [Data.SPELLS.HEROIC_STRIKE] = true,
+  [Data.SPELLS.SUNDER] = true,
+  [Data.SPELLS.OVERPOWER] = true,
+  [Data.SPELLS.SPEARING_STRIKE] = true,
+  [Data.SPELLS.REND] = true,
+  [Data.SPELLS.HAMSTRING] = true,
 }
 
--- Not on the global cooldown. Raptor Strike goes off on your next swing.
+-- Not on the global cooldown. Raptor Strike / Heroic Strike go off on the next swing.
+-- Stance swaps and Bloodrage also skip the 1.5s GCD.
 Data.OFF_GCD = {
   [Data.SPELLS.RAPTOR] = true,
+  [Data.SPELLS.HEROIC_STRIKE] = true,
+  [Data.SPELLS.BLOODRAGE] = true,
+  [Data.SPELLS.BATTLE_STANCE] = true,
+  [Data.SPELLS.BERSERKER_STANCE] = true,
 }
 
 -- Self-cast with no target range (trap at your feet).
 Data.NO_RANGE = {
   [Data.SPELLS.IMMOLATION_TRAP] = true,
   [Data.SPELLS.ASPECT_BEAST] = true,
+  [Data.SPELLS.BATTLE_SHOUT] = true,
+  [Data.SPELLS.BATTLE_STANCE] = true,
+  [Data.SPELLS.BERSERKER_STANCE] = true,
+  [Data.SPELLS.BLOODRAGE] = true,
+  [Data.SPELLS.BERSERKER_RAGE] = true,
+  [Data.SPELLS.RECKLESS_SWINGS] = true,
+  [Data.SPELLS.DEATH_WISH] = true,
+}
+
+-- Creature type ids used for Spearing Strike on a two-hander (Forever UnitCreatureType).
+Data.SPEARING_CREATURE_TYPES = {
+  [2] = true, -- dragonkin
+  [5] = true, -- giant
 }
 
 -- Movement prompts: no spell, icon only.
@@ -370,6 +556,8 @@ function Data.KeyFromSpellID(spellID)
   if Data.STING_IDS[spellID] then return Data.SPELLS.STING end
   if Data.MULTI_IDS and Data.MULTI_IDS[spellID] then return Data.SPELLS.MULTI end
   if Data.SNIPER_IDS and Data.SNIPER_IDS[spellID] then return Data.SPELLS.SNIPER end
+  -- Overpower's dodge window shares the Overpower name; keep it distinct.
+  if spellID == Data.SPELL_IDS.overpower_window then return Data.SPELLS.OVERPOWER_WINDOW end
   for key, set in pairs(Data.RANK_IDS) do
     if set[spellID] then return key end
   end
@@ -377,6 +565,16 @@ function Data.KeyFromSpellID(spellID)
     if id == spellID then return key end
   end
   return nil
+end
+
+--- true when the main-hand item subtype is a two-handed weapon.
+function Data.IsTwoHandWeapon(itemSubType)
+  if type(itemSubType) ~= "string" then return false end
+  local lower = itemSubType:lower()
+  return lower:find("two%-handed", 1, false) ~= nil
+    or lower:find("two handed", 1, true) ~= nil
+    or lower:find("polearm", 1, true) ~= nil
+    or lower:find("staff", 1, true) ~= nil
 end
 
 function Data.NameMatches(spellName, key)

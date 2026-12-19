@@ -1982,8 +1982,12 @@ local function setCooldownIcon(btn, info, now)
   end
 end
 
+local function classActive()
+  return ns.isHunter or ns.isWarrior
+end
+
 local function shouldShow()
-  if not ns.isHunter then return false end
+  if not classActive() then return false end
   if previewEnabled() then return true end
   local s = State.Get()
   return s.inCombat or s.hasHostileTarget
@@ -2000,6 +2004,7 @@ end
 
 local function previewPlan()
   local s = State.Get and State.Get() or nil
+  if s and s.fury then return "fury" end
   if s and s.melee then return "melee" end
   if s and s.spec == "mm" then return "mm" end
   return "bm"
@@ -2020,6 +2025,14 @@ local function previewCooldown(key, plan, t)
   if key == "raptor" then return t.raptor_cd or 6 end
   if key == "rapid_fire" then return t.rapid_fire_cd or 300 end
   if key == "elunes_light" then return t.elunes_light_cd or 180 end
+  if key == "bloodthirst" then return t.bloodthirst_cd or 6 end
+  if key == "whirlwind" then return t.whirlwind_cd or 10 end
+  if key == "death_wish" then return t.death_wish_cd or 180 end
+  if key == "overpower" then return t.overpower_cd or 5 end
+  if key == "spearing_strike" then return t.spearing_strike_cd or 15 end
+  if key == "reckless_swings" then return t.reckless_swings_cd or 15 end
+  if key == "bloodrage" then return t.bloodrage_cd or 60 end
+  if key == "berserker_rage" then return t.berserker_rage_cd or 30 end
   return 0
 end
 
@@ -2074,6 +2087,16 @@ local function previewSnapshot(now)
   local function pick(at, ignoreGcd)
     local free = ignoreGcd and at or math.max(at, gcdUntil, castUntil)
     if not ignoreGcd and free > at + 0.05 then return nil end
+    if plan == "fury" then
+      if not inMelee then return "walk_in" end
+      if cdAt("sunder", at) <= at + 0.05 and (cdReady.sunderStacks or 0) < 5 then return "sunder" end
+      if cdAt("death_wish", at) <= at + 0.05 then return "death_wish" end
+      if cdAt("whirlwind", at) <= at + 0.05 then return "whirlwind" end
+      if cdAt("bloodthirst", at) <= at + 0.05 then return "bloodthirst" end
+      if cdAt("heroic_strike", at) <= at + 0.05 then return "heroic_strike" end
+      if cdAt("reckless_swings", at) <= at + 0.05 then return "reckless_swings" end
+      return "bloodrage"
+    end
     if not markUp then return "mark" end
     local stingGone = stingUntil <= at + 0.05
     if plan == "melee" then
@@ -2129,6 +2152,17 @@ local function previewSnapshot(now)
     if key == "hawk" then hawkUntil = at + hawkLife end
     if key == "walk_in" then inMelee = true end
     if key == "back_out" then inMelee = false end
+    if key == "sunder" then
+      cdReady.sunderStacks = math.min(5, (cdReady.sunderStacks or 0) + 1)
+      cdReady.sunder = at + 1.5
+    end
+    if key == "heroic_strike" then
+      cdReady.heroic_strike = at + 1.5
+    end
+    if key == "bloodrage" or key == "berserker_rage" or key == "reckless_swings"
+        or key == "death_wish" or key == "bloodthirst" or key == "whirlwind" then
+      -- cooldown already stamped above when cd > 0
+    end
   end
 
   local guard = 0
@@ -2183,7 +2217,10 @@ local function previewSnapshot(now)
     -- Nothing is ready: show the soonest shot, including its cooldown sweep.
     local best, bestAt = nil, nil
     local order
-    if plan == "melee" then
+    if plan == "fury" then
+      order = inMelee and { "sunder", "death_wish", "whirlwind", "bloodthirst", "heroic_strike", "reckless_swings", "bloodrage" }
+        or { "walk_in" }
+    elseif plan == "melee" then
       order = inMelee and { "immolation_trap", "mongoose", "strider_kick", "hawk", "wing_clip" }
         or { "sting", "arcane", "multi", "walk_in" }
     elseif plan == "mm" then
@@ -2335,9 +2372,59 @@ local function playerHasTrueshot(s)
   return not not s.trueshotActive
 end
 
+local function furyPrepullHint(s)
+  -- wowsims Forever Fury pre-pull: Berserker Rage, Bloodrage, Battle Shout,
+  -- Reckless Swings, then Charge (Battle) or Intercept (Berserker).
+  local now = GetTime and GetTime() or 0
+  local cdm = s.cdm or {}
+  if s.hasBerserkerRage ~= false then
+    local ready = true
+    if s.lastCast and s.lastCast[Data.SPELLS.BERSERKER_RAGE] then
+      local cd = (s.timings and s.timings.berserker_rage_cd) or 30
+      ready = (s.lastCast[Data.SPELLS.BERSERKER_RAGE] + cd) <= now + 0.05
+    end
+    if ready and cdm[Data.SPELLS.BERSERKER_RAGE] ~= true then
+      return Data.SPELLS.BERSERKER_RAGE
+    end
+  end
+  if s.hasBloodrage ~= false then
+    local ready = true
+    if s.lastCast and s.lastCast[Data.SPELLS.BLOODRAGE] then
+      local cd = (s.timings and s.timings.bloodrage_cd) or 60
+      ready = (s.lastCast[Data.SPELLS.BLOODRAGE] + cd) <= now + 0.05
+    end
+    if ready then return Data.SPELLS.BLOODRAGE end
+  end
+  if s.hasBattleShout ~= false then
+    local up = s.battleShoutActive == true or cdm[Data.SPELLS.BATTLE_SHOUT] == true
+    if not up then return Data.SPELLS.BATTLE_SHOUT end
+  end
+  if s.hasRecklessSwings ~= false then
+    local ready = true
+    if s.lastCast and s.lastCast[Data.SPELLS.RECKLESS_SWINGS] then
+      local cd = (s.timings and s.timings.reckless_swings_cd) or 15
+      ready = (s.lastCast[Data.SPELLS.RECKLESS_SWINGS] + cd) <= now + 0.05
+    end
+    if ready then return Data.SPELLS.RECKLESS_SWINGS end
+  end
+  if s.stance == "battle" and s.hasCharge ~= false then
+    return Data.SPELLS.CHARGE
+  end
+  if s.hasIntercept ~= false then
+    return Data.SPELLS.INTERCEPT
+  end
+  if s.hasCharge ~= false then
+    return Data.SPELLS.CHARGE
+  end
+  return nil
+end
+
 local function prepullHint()
   local s = State.Get()
   if s.inCombat or not s.hasHostileTarget then return nil end
+  if s.fury then
+    return furyPrepullHint(s)
+  end
   if s.melee then
     -- Survival melee pre-pull: Hunter's Mark, then Aspect of the Beast.
     if not targetHasMark(s) then

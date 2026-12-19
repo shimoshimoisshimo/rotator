@@ -19,7 +19,14 @@ local cache = {
 
 -- Melee spells checked by name first: the client resolves the name to the
 -- highest rank you know. Ids are the fallback for a client that refuses names.
-local MELEE_PROBES = { "raptor", "wing_clip", "mongoose" }
+local HUNTER_MELEE_PROBES = { "raptor", "wing_clip", "mongoose" }
+local WARRIOR_MELEE_PROBES = { "bloodthirst", "heroic_strike", "execute", "sunder" }
+
+local function meleeProbes()
+  local class = select(2, UnitClass and UnitClass("player") or nil)
+  if class == "WARRIOR" then return WARRIOR_MELEE_PROBES end
+  return HUNTER_MELEE_PROBES
+end
 
 local function isSecret(v)
   if issecretvalue then
@@ -68,7 +75,7 @@ end
 
 --- true inside melee range, false outside, nil when no melee spell answered.
 local function meleeInRange()
-  for _, key in ipairs(MELEE_PROBES) do
+  for _, key in ipairs(meleeProbes()) do
     local v = spellNameInRange(Data.SPELL_NAMES[key])
     if v ~= nil then return v, key end
     local set = Data.RANK_IDS and Data.RANK_IDS[key]
@@ -77,6 +84,11 @@ local function meleeInRange()
         v = spellInRange(id)
         if v ~= nil then return v, key end
       end
+    end
+    local id = Data.SPELL_IDS and Data.SPELL_IDS[key]
+    if id then
+      v = spellInRange(id)
+      if v ~= nil then return v, key end
     end
   end
   return nil, nil
@@ -106,6 +118,23 @@ function Range.Refresh()
     return cache
   end
   if UnitCanAttack and ask(UnitCanAttack, "player", "target") == false then
+    return cache
+  end
+
+  local class = select(2, UnitClass and UnitClass("player") or nil)
+  if class == "WARRIOR" then
+    -- Self-buffs and stance swaps have no target range.
+    for key in pairs(Data.NO_RANGE or {}) do
+      cache.inRange[key] = true
+    end
+    local melee = meleeInRange()
+    cache.melee = melee
+    setMelee(melee)
+    if melee == true then
+      cache.band = "melee"
+    elseif melee == false then
+      cache.band = "far"
+    end
     return cache
   end
 

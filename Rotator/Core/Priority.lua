@@ -124,6 +124,16 @@ local function fromCast(state, key, now)
     return shotSharedReady(state, now)
   end
 
+  -- Stance swaps share one category cooldown.
+  if key == SPELLS.BATTLE_STANCE or key == SPELLS.BERSERKER_STANCE then
+    local lastStance = state.lastStance
+    if type(lastStance) ~= "number" then
+      lastStance = state.lastCast and (state.lastCast[SPELLS.BATTLE_STANCE] or state.lastCast[SPELLS.BERSERKER_STANCE])
+    end
+    if type(lastStance) ~= "number" then return now end
+    return lastStance + (t.stance_cd or 1)
+  end
+
   local last = state.lastCast and state.lastCast[key]
   if not last then return now end
 
@@ -139,7 +149,8 @@ local function fromCast(state, key, now)
   if key == SPELLS.ELUNES_LIGHT then
     return last + (t.elunes_light_cd or 180)
   end
-  -- Survival melee cooldowns (raptor_cd, mongoose_cd, ...).
+
+  -- Survival melee / Fury warrior cooldowns.
   local field = Data.COOLDOWN_FIELDS[key]
   local cd = field and (t[field] or Data.DEFAULTS[field])
   if type(cd) == "number" then
@@ -979,6 +990,13 @@ function Priority.rangeAfterMove(key)
       [SPELLS.AIMED] = not inMelee,
       [SPELLS.MULTI] = not inMelee,
       [SPELLS.AUTO_SHOT] = not inMelee,
+      [SPELLS.BATTLE_SHOUT] = true,
+      [SPELLS.BATTLE_STANCE] = true,
+      [SPELLS.BERSERKER_STANCE] = true,
+      [SPELLS.BLOODRAGE] = true,
+      [SPELLS.BERSERKER_RAGE] = true,
+      [SPELLS.RECKLESS_SWINGS] = true,
+      [SPELLS.DEATH_WISH] = true,
     },
   }
   for k in pairs(Data.MELEE_RANGE) do r.inRange[k] = inMelee end
@@ -1078,10 +1096,296 @@ function Priority.evaluateMeleeAt(state, now)
   return presentSuggestion(state, now, candidates, MELEE_ORDER)
 end
 
+local FURY_ORDER = {
+  [SPELLS.WALK_IN] = 0,
+  [SPELLS.SUNDER] = 1,
+  [SPELLS.DEATH_WISH] = 2,
+  [SPELLS.BATTLE_STANCE] = 3,
+  [SPELLS.OVERPOWER] = 4,
+  [SPELLS.SPEARING_STRIKE] = 5,
+  [SPELLS.WHIRLWIND] = 6,
+  [SPELLS.EXECUTE] = 7,
+  [SPELLS.BLOODTHIRST] = 8,
+  [SPELLS.HEROIC_STRIKE] = 9,
+  [SPELLS.REND] = 10,
+  [SPELLS.BERSERKER_STANCE] = 11,
+  [SPELLS.HAMSTRING] = 12,
+  [SPELLS.RECKLESS_SWINGS] = 13,
+  [SPELLS.BLOODRAGE] = 14,
+  [SPELLS.BERSERKER_RAGE] = 15,
+  [SPELLS.BATTLE_SHOUT] = 16,
+}
+
+local function furyTwoHand(state)
+  return state.twoHand == true
+end
+
+local function furyRage(state)
+  local rage = state.rage
+  if type(rage) == "number" then return rage end
+  return nil
+end
+
+local function furyRageAtLeast(state, need)
+  local rage = furyRage(state)
+  if rage == nil then return true end -- unknown: allow and let usability gate
+  return rage + 0.0001 >= need
+end
+
+local function furyRageAtMost(state, cap)
+  local rage = furyRage(state)
+  if rage == nil then return true end
+  return rage <= cap + 0.0001
+end
+
+local function furyRageAbove(state, floor)
+  local rage = furyRage(state)
+  if rage == nil then return true end
+  return rage > floor
+end
+
+--- Bloodthirst and Whirlwind are both at least one GCD from ready (APL Delay Check).
+local function furyDelayCheck(state, now)
+  local t = timings(state)
+  local gcd = t.gcd or 1.5
+  local btReady = readyAt(state, SPELLS.BLOODTHIRST, now)
+  local wwReady = readyAt(state, SPELLS.WHIRLWIND, now)
+  return (btReady - now) >= gcd - 0.05 and (wwReady - now) >= gcd - 0.05
+end
+
+local function furyInBattle(state)
+  return state.stance == "battle"
+end
+
+local function furyInBerserker(state)
+  return state.stance == "berserker" or state.stance == nil
+end
+
+local function furyExecute(state)
+  return state.executeUsable == true
+end
+
+local function furyOverpowerOpen(state)
+  local cdm = state.cdm or {}
+  if cdm[SPELLS.OVERPOWER_WINDOW] == true then return true end
+  return state.overpowerUsable == true
+end
+
+local function furySunderStacks(state)
+  local n = state.sunderStacks
+  if type(n) == "number" then return n end
+  return 0
+end
+
+local function furyExposeArmor(state)
+  local cdm = state.cdm or {}
+  if cdm[SPELLS.EXPOSE_ARMOR] == true then return true end
+  return state.exposeArmor == true
+end
+
+local function furyRendUp(state, now)
+  local cdm = state.cdm or {}
+  if cdm[SPELLS.REND] == true then return true end
+  if cdm[SPELLS.REND] == false then return false end
+  local guid = state.targetGUID
+  local bag = guid and state.debuffs and state.debuffs[guid]
+  local exp = bag and bag[SPELLS.REND]
+  if type(exp) == "number" then return exp > now end
+  return state.rendActive == true
+end
+
+local function furyBattleShoutNeeded(state, now)
+  local t = timings(state)
+  local refresh = t.battle_shout_refresh or 10
+  local cdm = state.cdm or {}
+  if cdm[SPELLS.BATTLE_SHOUT] == false then return true end
+  local untilAt = state.battleShoutUntil
+  if type(untilAt) == "number" then
+    return untilAt <= now + refresh
+  end
+  if cdm[SPELLS.BATTLE_SHOUT] == true then return false end
+  if state.battleShoutActive == false then return true end
+  if state.battleShoutActive == true then return false end
+  return true
+end
+
+local function furySpearingCreature(state)
+  local typeId = state.creatureTypeId
+  if type(typeId) == "number" and Data.SPEARING_CREATURE_TYPES and Data.SPEARING_CREATURE_TYPES[typeId] then
+    return true
+  end
+  local name = state.creatureType
+  if type(name) == "string" then
+    local lower = name:lower()
+    return lower == "dragonkin" or lower == "giant"
+  end
+  return false
+end
+
+local function furyStanceReady(state, now)
+  return readyAt(state, SPELLS.BATTLE_STANCE, now) <= now + 0.05
+end
+
+--- Single-target Fury (wowsims Forever fury.apl / fury_2h.apl).
+function Priority.evaluateFuryAt(state, now)
+  local candidates = {}
+  local canFight = state.hasHostileTarget ~= false and state.targetGUID ~= nil
+  local twoHand = furyTwoHand(state)
+  local t = timings(state)
+
+  local function add(key)
+    if not isMoveKey(key) and not spellInRange(state, key) then return end
+    candidates[#candidates + 1] = {
+      key = key,
+      readyAt = spellReadyTime(state, key, now),
+      inRange = true,
+      expiring = false,
+      expiresIn = nil,
+    }
+  end
+
+  if not canFight then
+    return presentSuggestion(state, now, candidates, FURY_ORDER)
+  end
+
+  if not inMeleeRange(state) then
+    add(SPELLS.WALK_IN)
+    return presentSuggestion(state, now, candidates, FURY_ORDER)
+  end
+
+  local inExecute = furyExecute(state)
+  local delay = furyDelayCheck(state, now)
+  local opCap = twoHand and (t.overpower_rage_cap_2h or 70) or (t.overpower_rage_cap_dw or 40)
+  local rendCap = twoHand and (t.rend_rage_cap_2h or 30) or (t.rend_rage_cap_dw or 40)
+  local hsFloor = twoHand and (t.hs_rage_2h or 70) or (t.hs_rage_dw or 40)
+  local hsDelay = twoHand and (t.hs_rage_2h_delay or 70) or (t.hs_rage_dw_delay or 60)
+
+  -- 1. Sunder Armor to 5 (Help). Skip under Expose Armor.
+  if state.hasSunder ~= false and not furyExposeArmor(state) and furySunderStacks(state) < 5
+      and furyRageAtLeast(state, t.sunder_rage or 15) then
+    add(SPELLS.SUNDER)
+  end
+
+  -- 2. Death Wish.
+  if state.hasDeathWish ~= false then
+    add(SPELLS.DEATH_WISH)
+  end
+
+  -- 3. Overpower weave.
+  local overpowerWanted = state.hasOverpower ~= false and furyOverpowerOpen(state)
+      and furyRageAtLeast(state, t.overpower_rage or 5)
+      and furyRageAtMost(state, opCap)
+      and readyAt(state, SPELLS.OVERPOWER, now) <= now + 0.05
+  if overpowerWanted then
+    if not furyInBattle(state) and furyStanceReady(state, now) then
+      add(SPELLS.BATTLE_STANCE)
+    else
+      add(SPELLS.OVERPOWER)
+    end
+  end
+
+  -- 4. Spearing Strike (two-hander only).
+  local spearingKnown = state.hasSpearingStrike == true
+  local spearingReady = spearingKnown and readyAt(state, SPELLS.SPEARING_STRIKE, now) <= now + 0.05
+  local spearingOk = spearingReady and twoHand and not inExecute and delay
+  if spearingOk then
+    if furyInBattle(state) then
+      add(SPELLS.SPEARING_STRIKE)
+    elseif furyStanceReady(state, now) and furySpearingCreature(state) then
+      add(SPELLS.BATTLE_STANCE)
+    end
+  end
+
+  -- 5. Whirlwind.
+  if state.hasWhirlwind ~= false then
+    add(SPELLS.WHIRLWIND)
+  end
+
+  -- 6. Execute.
+  if state.hasExecute ~= false and inExecute and furyRageAtLeast(state, t.execute_rage or 15) then
+    add(SPELLS.EXECUTE)
+  end
+
+  -- 7. Bloodthirst.
+  if state.hasBloodthirst ~= false then
+    add(SPELLS.BLOODTHIRST)
+  end
+
+  -- 8. Heroic Strike dump (next-swing; skip while already queued).
+  if state.hasHeroicStrike ~= false and state.heroicQueued ~= true then
+    local dump = (not inExecute and furyRageAtLeast(state, hsFloor))
+      or (delay and furyRageAbove(state, hsDelay))
+    if dump then
+      add(SPELLS.HEROIC_STRIKE)
+    end
+  end
+
+  -- 9. Rend weave.
+  local rendWanted = state.hasRend ~= false and not inExecute and not furyRendUp(state, now)
+      and furyRageAtLeast(state, t.rend_rage or 10)
+      and furyRageAtMost(state, rendCap)
+  if rendWanted then
+    if not furyInBattle(state) and furyStanceReady(state, now) then
+      add(SPELLS.BATTLE_STANCE)
+    else
+      add(SPELLS.REND)
+    end
+  end
+
+  -- 10. Leave Battle Stance when neither Overpower nor Rend is wanted.
+  if furyInBattle(state) and not overpowerWanted and not rendWanted
+      and state.hasBerserkerStance ~= false and furyStanceReady(state, now) then
+    -- Spearing Strike still wants Battle Stance while it is the press.
+    local spearingHolds = spearingOk and (furyInBattle(state) or furySpearingCreature(state))
+    if not spearingHolds then
+      add(SPELLS.BERSERKER_STANCE)
+    end
+  end
+
+  -- 11. Hamstring weave (Windfury Totem). Dual-wield also waits on Delay Check.
+  local hamOk = state.hasHamstring ~= false and not inExecute
+      and ((state.cdm and state.cdm[SPELLS.WINDFURY_TOTEM] == true) or state.windfuryUp == true)
+  if hamOk and (twoHand or delay) then
+    add(SPELLS.HAMSTRING)
+  end
+
+  -- 12. Reckless Swings.
+  if state.hasRecklessSwings ~= false then
+    add(SPELLS.RECKLESS_SWINGS)
+  end
+
+  -- 13. Bloodrage (rage rule; fight length unknown).
+  if state.hasBloodrage ~= false then
+    local want = furyRage(state) == nil or furyRage(state) < (t.bloodrage_rage_cap or 90)
+    if inExecute and type(furyRage(state)) == "number" then
+      local need = t.execute_rage or 15
+      if furyRage(state) + 10 < need and state.executeUsable ~= true then
+        want = true
+      end
+    end
+    if want then add(SPELLS.BLOODRAGE) end
+  end
+
+  -- 14. Berserker Rage with Improved Berserker Rage, on Delay Check.
+  if state.hasImprovedBerserkerRage == true and delay and state.hasBerserkerRage ~= false then
+    add(SPELLS.BERSERKER_RAGE)
+  end
+
+  -- 15. Battle Shout.
+  if state.hasBattleShout ~= false and furyBattleShoutNeeded(state, now) then
+    add(SPELLS.BATTLE_SHOUT)
+  end
+
+  return presentSuggestion(state, now, candidates, FURY_ORDER)
+end
+
 function Priority.evaluateAt(state, now)
   now = now or 0
   state = state or {}
   state.evalNow = now
+  if state.fury then
+    return Priority.evaluateFuryAt(state, now)
+  end
   if state.melee then
     return Priority.evaluateMeleeAt(state, now)
   end
@@ -1189,6 +1493,28 @@ function Priority.applyCast(state, key, castTime, now)
   end
 
   local len = castLength(state, key, castTime)
+
+  -- Warrior stance / next-swing / Bloodrage: no 1.5s GCD.
+  if key == SPELLS.BATTLE_STANCE then
+    state.stance = "battle"
+    state.lastStance = castTime
+    state.lastCast[SPELLS.BERSERKER_STANCE] = castTime
+    return state
+  end
+  if key == SPELLS.BERSERKER_STANCE then
+    state.stance = "berserker"
+    state.lastStance = castTime
+    state.lastCast[SPELLS.BATTLE_STANCE] = castTime
+    return state
+  end
+  if key == SPELLS.HEROIC_STRIKE then
+    state.heroicQueued = true
+    return state
+  end
+  if key == SPELLS.BLOODRAGE then
+    return state
+  end
+
   if isOffGcd(key) then
     -- Next-swing attack: no global cooldown, no cast.
     if key == SPELLS.RAPTOR then state.raptorQueued = false end
@@ -1281,6 +1607,41 @@ function Priority.applyCast(state, key, castTime, now)
     }
   end
 
+  -- Fury warrior look-ahead side effects.
+  if key == SPELLS.OVERPOWER then
+    state.cdm = state.cdm or {}
+    state.cdm[SPELLS.OVERPOWER_WINDOW] = false
+    state.overpowerUsable = false
+  end
+  if key == SPELLS.SUNDER then
+    state.sunderStacks = math.min(5, (state.sunderStacks or 0) + 1)
+  end
+  if key == SPELLS.REND then
+    local guid = state.targetGUID or "target"
+    state.debuffs = state.debuffs or {}
+    state.debuffs[guid] = state.debuffs[guid] or {}
+    state.debuffs[guid][SPELLS.REND] = castTime + (t.rend_duration or 21)
+    state.rendActive = true
+    if state.cdm then state.cdm[SPELLS.REND] = true end
+  end
+  if key == SPELLS.BATTLE_SHOUT then
+    state.battleShoutActive = true
+    state.battleShoutUntil = castTime + (t.battle_shout_duration or 180)
+    if state.cdm then state.cdm[SPELLS.BATTLE_SHOUT] = true end
+  end
+  if key == SPELLS.SPEARING_STRIKE and type(state.rage) == "number" then
+    state.rage = math.min(100, state.rage + (t.spearing_strike_rage_gain or 15))
+  end
+  if key == SPELLS.BLOODTHIRST or key == SPELLS.WHIRLWIND or key == SPELLS.EXECUTE
+      or key == SPELLS.SUNDER or key == SPELLS.OVERPOWER or key == SPELLS.REND
+      or key == SPELLS.HAMSTRING then
+    local costField = key .. "_rage"
+    local cost = t[costField]
+    if type(cost) == "number" and type(state.rage) == "number" then
+      state.rage = math.max(0, state.rage - cost)
+    end
+  end
+
   return state
 end
 
@@ -1325,18 +1686,24 @@ function Priority.queue(state, now, depth)
   return results
 end
 
---- Cooldown-row readiness. Only Rapid Fire and Elune's Light. Elune's Light
--- is hidden once the client says the racial is not known.
+--- Cooldown-row readiness. Hunter: Rapid Fire and Elune's Light. Survival
+-- melee adds Raptor Strike. Fury: Death Wish.
 function Priority.cooldownRow(state, now)
   now = now or 0
   local keys = {}
-  -- Survival melee: Raptor Strike leads the row. It is pressed through macros,
-  -- so the row only says whether it is ready, queued for the swing, or out of reach.
-  local raptor = state.melee and state.hasRaptor ~= false
-  if raptor then keys[#keys + 1] = SPELLS.RAPTOR end
-  for _, key in ipairs(Data.COOLDOWN_ROW) do
-    if not (key == SPELLS.ELUNES_LIGHT and state.hasElunesLight == false) then
-      keys[#keys + 1] = key
+  if state.fury then
+    if state.hasDeathWish ~= false then
+      keys[#keys + 1] = SPELLS.DEATH_WISH
+    end
+  else
+    -- Survival melee: Raptor Strike leads the row. It is pressed through macros,
+    -- so the row only says whether it is ready, queued for the swing, or out of reach.
+    local raptor = state.melee and state.hasRaptor ~= false
+    if raptor then keys[#keys + 1] = SPELLS.RAPTOR end
+    for _, key in ipairs(Data.COOLDOWN_ROW) do
+      if not (key == SPELLS.ELUNES_LIGHT and state.hasElunesLight == false) then
+        keys[#keys + 1] = key
+      end
     end
   end
   local row = {}

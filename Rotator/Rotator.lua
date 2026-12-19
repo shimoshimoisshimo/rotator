@@ -113,7 +113,7 @@ function Probe.Disable()
 end
 
 local function printHelp()
-  print("|cff00ff00Rotator|r hunter priority HUD")
+  print("|cff00ff00Rotator|r priority HUD (Hunter / Fury Warrior)")
   print("  /rotator lock | unlock")
   print("  /rotator scale <50-200>  — plan HUD; next action icon scale is in options")
   print("  /rotator reset")
@@ -124,6 +124,7 @@ local function printHelp()
   print("  /rotator binds    — debug action-bar keybinds for tracked spells")
   print("  /rotator spec     — debug talent points and Marksmanship vs BM")
   print("  /rotator melee    — debug Survival Melee inputs (Strider Kick, Sting, Mongoose)")
+  print("  /rotator fury     — debug Fury Warrior inputs (rage, stance, Sunder, Execute)")
   print("  /rotator mode [auto|melee|ranged] — Survival melee plan; auto = Survival has the most points")
   print("  /rotator sting [on|off] — Serpent Sting in the plan (toggle; works in combat)")
   print("  /rotator options  — open the Rotator options panel")
@@ -213,6 +214,16 @@ local function onSlash(msg)
       if ns.CDM and ns.CDM.RefreshCache then ns.CDM.RefreshCache() end
       print("|cff00ff00Rotator melee debug:|r")
       for _, line in ipairs(ns.State.DebugMelee()) do
+        print("  " .. line)
+      end
+    else
+      print("|cff00ff00Rotator:|r State not ready")
+    end
+  elseif cmd == "fury" then
+    if ns.State and ns.State.DebugFury then
+      if ns.CDM and ns.CDM.RefreshCache then ns.CDM.RefreshCache() end
+      print("|cff00ff00Rotator fury debug:|r")
+      for _, line in ipairs(ns.State.DebugFury()) do
         print("  " .. line)
       end
     else
@@ -378,15 +389,20 @@ loader:SetScript("OnEvent", function(_, event, name)
   elseif event == "PLAYER_LOGIN" then
     local class = select(2, UnitClass("player"))
     ns.isHunter = (class == "HUNTER")
-    if not ns.isHunter then
-      print("|cff00ff00Rotator:|r loaded (inactive — not a hunter).")
+    ns.isWarrior = (class == "WARRIOR")
+    if not ns.isHunter and not ns.isWarrior then
+      print("|cff00ff00Rotator:|r loaded (inactive — hunter or warrior only).")
       return
     end
     ns.State.Init()
     if ns.Keybinds and ns.Keybinds.Init then ns.Keybinds.Init() end
     ns.HUD.Init()
     if ns.TestMode and ns.TestMode.Init then ns.TestMode.Init() end
-    print("|cff00ff00Rotator:|r hunter priority HUD ready. /rotator help")
+    if ns.isWarrior then
+      print("|cff00ff00Rotator:|r Fury Warrior priority HUD ready. /rotator help")
+    else
+      print("|cff00ff00Rotator:|r hunter priority HUD ready. /rotator help")
+    end
   end
 end)
 

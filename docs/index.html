@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Rotator — Hunter Priority HUD for WoW Forever</title>
+    <title>Rotator — Priority HUD for WoW Forever</title>
     <meta
       name="description"
-      content="A priority HUD for WoW Forever hunters. Beast Mastery Turret, Marksmanship, and Survival Melee, based on WoWSims."
+      content="A priority HUD for WoW Forever hunters and Fury warriors. Beast Mastery Turret, Marksmanship, Survival Melee, and Fury — based on WoWSims."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -46,8 +46,9 @@
           <p class="brand" id="hero-brand">Rotator</p>
           <h1>The best rotations based on WoWSims</h1>
           <p class="lede">
-            Shows Forever hunters what to press next — BM Turret,
-            Marksmanship, and Survival Melee. You still hit every key.
+            Shows Forever hunters and Fury warriors what to press next —
+            BM Turret, Marksmanship, Survival Melee, and Fury. You still
+            hit every key.
           </p>
           <div class="cta-row">
             <a class="btn btn-primary" href="#rotation">See how it prioritizes</a>
@@ -158,10 +159,12 @@
         <div class="section-inner">
           <h2 id="rotation-title">How it picks the next press</h2>
           <p class="section-lede">
-            Spec is auto-detected from talent points — BM Turret,
-            Marksmanship, and Survival Melee. Survival Melee wins when Survival
-            has strictly the most points. Override with
-            <code>/rotator mode auto|melee|ranged</code>.
+            Class and spec are auto-detected. Hunters pick BM Turret,
+            Marksmanship, or Survival Melee from talent points — Survival Melee
+            wins when Survival has strictly the most points. Override with
+            <code>/rotator mode auto|melee|ranged</code>. Warriors get the Fury
+            single-target plan; the main-hand weapon chooses dual-wield or
+            two-hand thresholds.
           </p>
 
           <div class="prio-grid">
@@ -340,16 +343,108 @@
                 usually macroed onto every button — not in the plan.
               </p>
             </div>
+
+            <div class="prio-col">
+              <h3>Fury Warrior</h3>
+              <ol class="prio-list">
+                <li>
+                  <img src="assets/sunder-armor.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Sunder Armor</strong>
+                    <p>Until 5 stacks. Skip while Expose Armor is up.</p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/death-wish.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Death Wish</strong>
+                    <p>Whenever it’s ready. Also sits on the cooldown row.</p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/overpower.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Overpower</strong>
+                    <p>
+                      Dodge window open, rage at least 5, and at or below the
+                      weave cap (40 dual-wield / 70 two-hand). Battle Stance
+                      first if needed.
+                    </p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/spearing-strike.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Spearing Strike</strong>
+                    <p>
+                      Two-hand only, when Bloodthirst and Whirlwind are both at
+                      least a GCD away. Dual-wield skips it.
+                    </p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/whirlwind.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Whirlwind</strong>
+                    <p>Whenever it’s ready.</p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/execute.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Execute</strong>
+                    <p>When the client says it’s usable.</p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/bloodthirst.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Bloodthirst</strong>
+                    <p>Whenever it’s ready and nothing above can be pressed now.</p>
+                  </div>
+                </li>
+                <li>
+                  <img src="assets/heroic-strike.png" alt="" width="64" height="64" />
+                  <div>
+                    <strong>Heroic Strike</strong>
+                    <p>
+                      Next-swing queue (no GCD). Dual-wield from 40 rage; two-hand
+                      from 70. Not suggested again while already queued.
+                    </p>
+                  </div>
+                </li>
+              </ol>
+              <p class="prio-note">
+                Out of melee:
+                <img
+                  class="prio-inline"
+                  src="assets/walk-in.png"
+                  alt=""
+                  width="64"
+                  height="64"
+                />
+                <strong>Walk in</strong>. Lower on the list: Rend and Hamstring
+                weaves, Reckless Swings, Bloodrage, Berserker Rage, and Battle
+                Shout when it’s missing. AoE, potions, and Recklessness stay out
+                of the HUD.
+              </p>
+            </div>
           </div>
 
           <p class="aside">
-            Priority comes from the
+            Hunter priority comes from the
             <a
               href="https://toxickevinferm.github.io/hunter-guide/guide/?build=bm-turret"
               rel="noopener noreferrer"
               >toxickevinferm BM turret guide</a
             >
-            and WoWSims (Survival Melee follows the Forever “Melee” preset).
+            and WoWSims (Survival Melee follows the Forever “Melee” preset). Fury
+            follows the Forever
+            <a
+              href="https://www.wowsims.com/forever/warrior/dps/"
+              rel="noopener noreferrer"
+              >dual-wield and two-hand APLs</a
+            >.
           </p>
         </div>
       </section>
@@ -450,35 +545,106 @@
             </li>
           </ol>
 
-          <div class="cdm-grid">
-            <div>
-              <h3>Tracked Bars</h3>
-              <ul class="spell-list">
-                <li>Hunter’s Mark</li>
-                <li>Serpent Sting</li>
-                <li>Rapid Fire <em>(the buff)</em></li>
-                <li>Aspect of the Hawk</li>
-                <li>Trueshot Aura</li>
-                <li>Expose Prey <em>(Survival Melee)</em></li>
-                <li>Defensive State <em>(Survival Melee)</em></li>
-                <li>Strider Kick <em>(Survival Melee)</em></li>
-                <li>Aspect of the Beast <em>(Survival Melee)</em></li>
-              </ul>
+          <div class="cdm-tabs" data-cdm-tabs>
+            <div class="cdm-tablist" role="tablist" aria-label="Class spell lists">
+              <button
+                type="button"
+                class="cdm-tab"
+                role="tab"
+                id="cdm-tab-hunter"
+                aria-controls="cdm-panel-hunter"
+                aria-selected="true"
+                tabindex="0"
+              >
+                Hunter
+              </button>
+              <button
+                type="button"
+                class="cdm-tab"
+                role="tab"
+                id="cdm-tab-warrior"
+                aria-controls="cdm-panel-warrior"
+                aria-selected="false"
+                tabindex="-1"
+              >
+                Warrior
+              </button>
             </div>
-            <div>
-              <h3>Essential Cooldowns</h3>
-              <ul class="spell-list">
-                <li>Arcane Shot</li>
-                <li>Aimed Shot</li>
-                <li>Multi-Shot <em>(shares Aimed’s CD)</em></li>
-                <li>Sniper Shot <em>(MM only)</em></li>
-                <li>Rapid Fire <em>(the cooldown)</em></li>
-                <li>Elune’s Light <em>(night elf)</em></li>
-                <li>
-                  Raptor Strike, Mongoose Bite, Strider Kick, Immolation Trap
-                  <em>(Survival Melee)</em>
-                </li>
-              </ul>
+
+            <div
+              class="cdm-panel"
+              role="tabpanel"
+              id="cdm-panel-hunter"
+              aria-labelledby="cdm-tab-hunter"
+            >
+              <div class="cdm-grid">
+                <div>
+                  <h3>Tracked Bars</h3>
+                  <ul class="spell-list">
+                    <li>Hunter’s Mark</li>
+                    <li>Serpent Sting</li>
+                    <li>Rapid Fire <em>(the buff)</em></li>
+                    <li>Aspect of the Hawk</li>
+                    <li>Trueshot Aura</li>
+                    <li>Expose Prey <em>(Survival Melee)</em></li>
+                    <li>Defensive State <em>(Survival Melee)</em></li>
+                    <li>Strider Kick <em>(Survival Melee)</em></li>
+                    <li>Aspect of the Beast <em>(Survival Melee)</em></li>
+                  </ul>
+                </div>
+                <div>
+                  <h3>Essential Cooldowns</h3>
+                  <ul class="spell-list">
+                    <li>Arcane Shot</li>
+                    <li>Aimed Shot</li>
+                    <li>Multi-Shot <em>(shares Aimed’s CD)</em></li>
+                    <li>Sniper Shot <em>(MM only)</em></li>
+                    <li>Rapid Fire <em>(the cooldown)</em></li>
+                    <li>Elune’s Light <em>(night elf)</em></li>
+                    <li>
+                      Raptor Strike, Mongoose Bite, Strider Kick, Immolation Trap
+                      <em>(Survival Melee)</em>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            <div
+              class="cdm-panel"
+              role="tabpanel"
+              id="cdm-panel-warrior"
+              aria-labelledby="cdm-tab-warrior"
+              hidden
+            >
+              <div class="cdm-grid">
+                <div>
+                  <h3>Tracked Bars</h3>
+                  <ul class="spell-list">
+                    <li>Battle Shout</li>
+                    <li>Overpower <em>(Bloodthrill window)</em></li>
+                    <li>Rend</li>
+                    <li>Windfury Totem</li>
+                    <li>Death Wish <em>(the buff, optional)</em></li>
+                    <li>Expose Armor</li>
+                  </ul>
+                </div>
+                <div>
+                  <h3>Essential Cooldowns</h3>
+                  <ul class="spell-list">
+                    <li>Bloodthirst</li>
+                    <li>Whirlwind</li>
+                    <li>Death Wish <em>(the cooldown)</em></li>
+                    <li>Overpower</li>
+                    <li>Spearing Strike</li>
+                    <li>Reckless Swings</li>
+                    <li>Bloodrage</li>
+                    <li>Berserker Rage</li>
+                    <li>Charge</li>
+                    <li>Intercept</li>
+                  </ul>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -513,7 +679,9 @@
                 <p>
                   <code>/rotator sting</code> toggles Sting tracking — the HUD
                   shows a muted STING OFF while it’s disabled. Bind it under Key
-                  Bindings → Rotator, or park that slash on a bar macro.
+                  Bindings → Rotator, or park that slash on a bar macro. Fury
+                  warriors can run <code>/rotator fury</code> to print rage,
+                  stance, weapon, Sunder, Execute, and the current suggestion.
                 </p>
               </div>
             </li>
@@ -524,7 +692,7 @@
 
     <footer class="site-footer">
       <p>
-        Rotator — made for Forever hunters.
+        Rotator — made for Forever hunters and Fury warriors.
         <a href="https://github.com/shimoshimoisshimo/rotator">Grab it on GitHub</a>
       </p>
     </footer>

@@ -36,6 +36,43 @@ local state = {
   hasSniper = false,
   spec = "bm", -- "mm" when Marksmanship has the most talent points
   melee = false, -- Survival melee plan (/rotator mode, or auto when Survival has the most points)
+  fury = false, -- Fury warrior plan (class == WARRIOR)
+  rage = nil, -- plain UnitPower rage, or nil when secret / unreadable
+  rageReadable = false,
+  stance = nil, -- "battle" | "berserker" | "defensive" | nil
+  lastStance = nil,
+  twoHand = false, -- main-hand is a two-hander
+  executeUsable = nil,
+  heroicQueued = false,
+  overpowerUsable = nil,
+  sunderStacks = 0,
+  sunderGUID = nil,
+  exposeArmor = nil,
+  rendActive = nil,
+  battleShoutActive = nil,
+  battleShoutUntil = 0,
+  windfuryUp = nil,
+  creatureTypeId = nil,
+  creatureType = nil,
+  hasBloodthirst = true,
+  hasWhirlwind = true,
+  hasExecute = true,
+  hasHeroicStrike = true,
+  hasSunder = true,
+  hasDeathWish = true,
+  hasOverpower = true,
+  hasSpearingStrike = false,
+  hasRend = true,
+  hasHamstring = true,
+  hasRecklessSwings = false,
+  hasBloodrage = true,
+  hasBerserkerRage = true,
+  hasImprovedBerserkerRage = false,
+  hasBattleShout = true,
+  hasBattleStance = true,
+  hasBerserkerStance = true,
+  hasCharge = true,
+  hasIntercept = true,
   hasRaptor = true,
   hasMongoose = true,
   hasWingClip = true,
@@ -541,6 +578,7 @@ local function classicPoints()
 end
 
 local function refreshSpec()
+  if state.fury then return end
   local points = traitPoints() or classicPoints()
   local sum = points and ((points.bm or 0) + (points.mm or 0) + (points.sv or 0)) or 0
   -- An all-zero tree on a character who already has a capstone is a bad read.
@@ -610,6 +648,55 @@ local function refreshKnownSpells()
     if known ~= true and knownByName(names[field]) then known = true end
     if known ~= nil then state[field] = known end
   end
+
+  if state.fury then
+    local fury = {
+      hasBloodthirst = Data.BLOODTHIRST_IDS,
+      hasWhirlwind = { [Data.SPELL_IDS.whirlwind] = true },
+      hasExecute = Data.EXECUTE_IDS,
+      hasHeroicStrike = Data.HEROIC_STRIKE_IDS,
+      hasSunder = Data.SUNDER_IDS,
+      hasDeathWish = { [Data.SPELL_IDS.death_wish] = true },
+      hasOverpower = Data.OVERPOWER_IDS,
+      hasSpearingStrike = { [Data.SPELL_IDS.spearing_strike] = true },
+      hasRend = Data.REND_IDS,
+      hasHamstring = Data.HAMSTRING_IDS,
+      hasRecklessSwings = { [Data.SPELL_IDS.reckless_swings] = true },
+      hasBloodrage = { [Data.SPELL_IDS.bloodrage] = true },
+      hasBerserkerRage = { [Data.SPELL_IDS.berserker_rage] = true },
+      hasBattleShout = Data.BATTLE_SHOUT_IDS,
+      hasBattleStance = { [Data.SPELL_IDS.battle_stance] = true },
+      hasBerserkerStance = { [Data.SPELL_IDS.berserker_stance] = true },
+      hasCharge = Data.CHARGE_IDS,
+      hasIntercept = Data.INTERCEPT_IDS,
+      hasImprovedBerserkerRage = { [20500] = true },
+    }
+    local furyNames = {
+      hasBloodthirst = Data.SPELL_NAMES.bloodthirst,
+      hasWhirlwind = Data.SPELL_NAMES.whirlwind,
+      hasExecute = Data.SPELL_NAMES.execute,
+      hasHeroicStrike = Data.SPELL_NAMES.heroic_strike,
+      hasSunder = Data.SPELL_NAMES.sunder,
+      hasDeathWish = Data.SPELL_NAMES.death_wish,
+      hasOverpower = Data.SPELL_NAMES.overpower,
+      hasSpearingStrike = Data.SPELL_NAMES.spearing_strike,
+      hasRend = Data.SPELL_NAMES.rend,
+      hasHamstring = Data.SPELL_NAMES.hamstring,
+      hasRecklessSwings = Data.SPELL_NAMES.reckless_swings,
+      hasBloodrage = Data.SPELL_NAMES.bloodrage,
+      hasBerserkerRage = Data.SPELL_NAMES.berserker_rage,
+      hasBattleShout = Data.SPELL_NAMES.battle_shout,
+      hasBattleStance = Data.SPELL_NAMES.battle_stance,
+      hasBerserkerStance = Data.SPELL_NAMES.berserker_stance,
+      hasCharge = Data.SPELL_NAMES.charge,
+      hasIntercept = Data.SPELL_NAMES.intercept,
+    }
+    for field, ids in pairs(fury) do
+      local known = playerKnowsAny(ids)
+      if known ~= true and furyNames[field] and knownByName(furyNames[field]) then known = true end
+      if known ~= nil then state[field] = known end
+    end
+  end
 end
 
 --- "auto" (default), "melee" or "ranged". Auto picks melee when Survival has the most points.
@@ -620,6 +707,10 @@ local function modeSetting()
 end
 
 local function refreshMode()
+  if state.fury then
+    state.melee = false
+    return
+  end
   local mode = modeSetting()
   if mode == "melee" then
     state.melee = true
@@ -865,6 +956,16 @@ local function tooltipSpellRows()
     { field = "mongoose_cd", ids = sortedIds(Data.MONGOOSE_IDS) },
     { field = "strider_kick_cd", ids = { Data.SPELL_IDS.strider_kick } },
     { field = "immolation_trap_cd", ids = sortedIds(Data.IMMOLATION_TRAP_IDS) },
+    { field = "bloodthirst_cd", ids = sortedIds(Data.BLOODTHIRST_IDS) },
+    { field = "whirlwind_cd", ids = { Data.SPELL_IDS.whirlwind } },
+    { field = "death_wish_cd", ids = { Data.SPELL_IDS.death_wish } },
+    { field = "overpower_cd", ids = sortedIds(Data.OVERPOWER_IDS) },
+    { field = "spearing_strike_cd", ids = { Data.SPELL_IDS.spearing_strike } },
+    { field = "reckless_swings_cd", ids = { Data.SPELL_IDS.reckless_swings } },
+    { field = "bloodrage_cd", ids = { Data.SPELL_IDS.bloodrage } },
+    { field = "berserker_rage_cd", ids = { Data.SPELL_IDS.berserker_rage } },
+    { field = "charge_cd", ids = sortedIds(Data.CHARGE_IDS) },
+    { field = "intercept_cd", ids = sortedIds(Data.INTERCEPT_IDS) },
   }
 end
 
@@ -1081,6 +1182,31 @@ local function syncCDM()
     end
     state.cdm[SPELLS.STRIDER_KICK] = strider
   end
+  if state.fury then
+    state.cdm[SPELLS.BATTLE_SHOUT] = CDM.IsTrackedAuraActive(SPELLS.BATTLE_SHOUT)
+    state.cdm[SPELLS.OVERPOWER_WINDOW] = CDM.IsTrackedAuraActive(SPELLS.OVERPOWER_WINDOW)
+    state.cdm[SPELLS.REND] = CDM.IsTrackedAuraActive(SPELLS.REND)
+    state.cdm[SPELLS.WINDFURY_TOTEM] = CDM.IsTrackedAuraActive(SPELLS.WINDFURY_TOTEM)
+    state.cdm[SPELLS.DEATH_WISH] = CDM.IsTrackedAuraActive(SPELLS.DEATH_WISH)
+    state.cdm[SPELLS.EXPOSE_ARMOR] = CDM.IsTrackedAuraActive(SPELLS.EXPOSE_ARMOR)
+    if state.cdm[SPELLS.BATTLE_SHOUT] == true then
+      state.battleShoutActive = true
+    elseif state.cdm[SPELLS.BATTLE_SHOUT] == false then
+      state.battleShoutActive = false
+      state.battleShoutUntil = 0
+    end
+    if state.cdm[SPELLS.REND] == true then
+      state.rendActive = true
+    elseif state.cdm[SPELLS.REND] == false then
+      state.rendActive = false
+    end
+    if state.cdm[SPELLS.WINDFURY_TOTEM] ~= nil then
+      state.windfuryUp = state.cdm[SPELLS.WINDFURY_TOTEM]
+    end
+    if state.cdm[SPELLS.EXPOSE_ARMOR] ~= nil then
+      state.exposeArmor = state.cdm[SPELLS.EXPOSE_ARMOR]
+    end
+  end
 end
 
 --- Seconds of Strider Kick's speed buff, from the tooltip ("for 4 sec"), or nil.
@@ -1109,8 +1235,107 @@ local function plainBool(fn, ...)
   return not not v
 end
 
+local function spellUsableByName(name)
+  if type(name) ~= "string" then return nil end
+  if C_Spell and C_Spell.IsSpellUsable then
+    local ok, v = pcall(C_Spell.IsSpellUsable, name)
+    if ok and v ~= nil and not isSecret(v) then return not not v end
+  end
+  if IsUsableSpell then
+    local ok, v = pcall(IsUsableSpell, name)
+    if ok and v ~= nil and not isSecret(v) then return not not v end
+  end
+  return nil
+end
+
+local function syncRage()
+  state.rageReadable = false
+  state.rage = nil
+  if not UnitPower then return end
+  local powerType = (Enum and Enum.PowerType and Enum.PowerType.Rage) or 1
+  local ok, rage = pcall(UnitPower, "player", powerType)
+  if ok and plainNumber(rage) then
+    state.rage = rage
+    state.rageReadable = true
+  end
+end
+
+local function syncStance()
+  if type(GetShapeshiftForm) == "function" then
+    local ok, form = pcall(GetShapeshiftForm)
+    if ok and plainNumber(form) then
+      -- Forever / Classic: 1 Battle, 2 Defensive, 3 Berserker.
+      if form == 1 then state.stance = "battle"; return end
+      if form == 2 then state.stance = "defensive"; return end
+      if form == 3 then state.stance = "berserker"; return end
+      if form == 0 then state.stance = nil; return end
+    end
+  end
+end
+
+local function syncWeapon()
+  if not GetInventoryItemLink then return end
+  local ok, link = pcall(GetInventoryItemLink, "player", 16)
+  if not ok or type(link) ~= "string" or isSecret(link) then return end
+  local name, _, _, _, _, _, subType = GetItemInfo(link)
+  if isSecret(subType) then return end
+  if type(subType) == "string" then
+    state.twoHand = Data.IsTwoHandWeapon(subType)
+    return
+  end
+  -- Fallback: inspect the link subtype token when GetItemInfo is cold.
+  local lower = link:lower()
+  state.twoHand = lower:find("two%-handed", 1, false) ~= nil
+    or lower:find("polearm", 1, true) ~= nil
+end
+
+local function readSunderStacks()
+  local stacks = nil
+  if C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName then
+    local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, "target", Data.SPELL_NAMES.sunder, "HARMFUL")
+    if ok and aura and not isSecret(aura) then
+      local n = aura.applications or aura.stacks or aura.count
+      if plainNumber(n) then stacks = n end
+      if stacks == nil then stacks = 1 end
+    end
+  end
+  if stacks == nil and UnitDebuff then
+    for i = 1, 40 do
+      local name, _, count = UnitDebuff("target", i)
+      if not name then break end
+      if isSecret(name) then break end
+      if Data.NameMatches(name, SPELLS.SUNDER) then
+        if plainNumber(count) then stacks = count else stacks = 1 end
+        break
+      end
+    end
+  end
+  return stacks
+end
+
 --- Raptor Strike waiting for the swing, and Mongoose Bite's own usable flag.
 local function syncMelee()
+  if state.fury then
+    state.raptorQueued = false
+    state.mongooseUsable = nil
+    local hsName = Data.SPELL_NAMES.heroic_strike
+    local queued = C_Spell and plainBool(C_Spell.IsCurrentSpell, hsName)
+    if queued == nil then queued = plainBool(IsCurrentSpell, hsName) end
+    state.heroicQueued = queued == true
+    state.executeUsable = spellUsableByName(Data.SPELL_NAMES.execute)
+    state.overpowerUsable = spellUsableByName(Data.SPELL_NAMES.overpower)
+    syncRage()
+    syncStance()
+    syncWeapon()
+    local stacks = readSunderStacks()
+    if stacks ~= nil then
+      state.sunderStacks = stacks
+    elseif state.sunderGUID ~= state.targetGUID then
+      state.sunderStacks = 0
+      state.sunderGUID = state.targetGUID
+    end
+    return
+  end
   if not state.melee then
     state.raptorQueued = false
     state.mongooseUsable = nil
@@ -1121,17 +1346,34 @@ local function syncMelee()
   if queued == nil then queued = plainBool(IsCurrentSpell, raptorName) end
   state.raptorQueued = queued == true
 
-  local usable
-  local biteName = Data.SPELL_NAMES.mongoose
-  if C_Spell and C_Spell.IsSpellUsable then
-    local ok, v = pcall(C_Spell.IsSpellUsable, biteName)
-    if ok and v ~= nil and not isSecret(v) then usable = not not v end
-  end
-  if usable == nil and IsUsableSpell then
-    local ok, v = pcall(IsUsableSpell, biteName)
-    if ok and v ~= nil and not isSecret(v) then usable = not not v end
-  end
-  state.mongooseUsable = usable
+  state.mongooseUsable = spellUsableByName(Data.SPELL_NAMES.mongoose)
+end
+
+--- Every input to the Fury plan.
+function State.DebugFury()
+  local now = GetTime and GetTime() or 0
+  local s = State.Get()
+  local cdm = s.cdm or {}
+  local lines = {
+    "fury plan=" .. tostring(s.fury) .. "  twoHand=" .. tostring(s.twoHand)
+      .. "  stance=" .. tostring(s.stance),
+    "rage=" .. tostring(s.rage) .. "  readable=" .. tostring(s.rageReadable),
+    "executeUsable=" .. tostring(s.executeUsable)
+      .. "  heroicQueued=" .. tostring(s.heroicQueued)
+      .. "  overpowerWindow=" .. tostring(cdm[SPELLS.OVERPOWER_WINDOW]),
+    "sunderStacks=" .. tostring(s.sunderStacks)
+      .. "  exposeArmor=" .. tostring(s.exposeArmor or cdm[SPELLS.EXPOSE_ARMOR]),
+    "rend=" .. tostring(s.rendActive or cdm[SPELLS.REND])
+      .. "  battleShout=" .. tostring(s.battleShoutActive or cdm[SPELLS.BATTLE_SHOUT])
+      .. "  windfury=" .. tostring(s.windfuryUp or cdm[SPELLS.WINDFURY_TOTEM]),
+    "creatureType=" .. tostring(s.creatureType) .. "  id=" .. tostring(s.creatureTypeId),
+    "spearing=" .. tostring(s.hasSpearingStrike)
+      .. "  recklessSwings=" .. tostring(s.hasRecklessSwings)
+      .. "  improvedBR=" .. tostring(s.hasImprovedBerserkerRage),
+  }
+  local sug = Priority.evaluate(s, now)
+  lines[#lines + 1] = "now suggesting: " .. tostring(sug and sug.key)
+  return lines
 end
 
 local function syncRange()
@@ -1197,6 +1439,28 @@ local function targetIsDead()
   return false
 end
 
+local function readCreatureType()
+  state.creatureType = nil
+  state.creatureTypeId = nil
+  if not UnitCreatureType then return end
+  local ok, name, typeId = pcall(UnitCreatureType, "target")
+  if not ok then return end
+  if type(name) == "string" and not isSecret(name) then
+    state.creatureType = name
+  end
+  if plainNumber(typeId) then
+    state.creatureTypeId = typeId
+  elseif type(name) == "string" and not isSecret(name) and Data.CREATURE_TRACKING then
+    local lower = name:lower()
+    for typeName, spellKey in pairs(Data.CREATURE_TRACKING) do
+      if lower == typeName then
+        state.creatureTypeId = Data.TYPE_ID_BY_KEY and Data.TYPE_ID_BY_KEY[spellKey]
+        break
+      end
+    end
+  end
+end
+
 local function updateTarget()
   local exists = UnitExists and UnitExists("target")
   local dead = exists and targetIsDead()
@@ -1206,13 +1470,23 @@ local function updateTarget()
   if not exists or dead or not enemy then
     -- Drop corpse / friendly GUID so Mark/Sting are not suggested on them.
     state.targetGUID = nil
+    state.creatureType = nil
+    state.creatureTypeId = nil
     return
   end
+  local prev = state.targetGUID
   if guid then
     state.targetGUID = guid
   elseif not guid then
     -- GUID secret/unreadable: keep previous only while still on a live hostile.
     state.targetGUID = state.targetGUID or "current"
+  end
+  if state.fury and state.targetGUID ~= prev then
+    state.sunderStacks = 0
+    state.sunderGUID = state.targetGUID
+  end
+  if state.fury then
+    readCreatureType()
   end
 end
 
@@ -1297,6 +1571,30 @@ local function onCastSucceeded(spellID)
   end
 
   local t = mergeTimings()
+  if key == SPELLS.BATTLE_STANCE or key == SPELLS.BERSERKER_STANCE then
+    state.lastCast[key] = now
+    state.lastStance = now
+    state.lastCast[SPELLS.BATTLE_STANCE] = now
+    state.lastCast[SPELLS.BERSERKER_STANCE] = now
+    state.stance = (key == SPELLS.BATTLE_STANCE) and "battle" or "berserker"
+    if ns.HUD then ns.HUD.Refresh() end
+    if ns.Probe then ns.Probe.onCast(spellID, key) end
+    return
+  end
+  if key == SPELLS.HEROIC_STRIKE then
+    state.lastCast[key] = now
+    state.heroicQueued = true
+    if ns.HUD then ns.HUD.Refresh() end
+    if ns.Probe then ns.Probe.onCast(spellID, key) end
+    return
+  end
+  if key == SPELLS.BLOODRAGE then
+    state.lastCast[key] = now
+    learnCooldown(key, spellID)
+    if ns.HUD then ns.HUD.Refresh() end
+    if ns.Probe then ns.Probe.onCast(spellID, key) end
+    return
+  end
   if Data.OFF_GCD[key] then
     -- Raptor Strike: stamp the cooldown only. It does not start a global cooldown.
     state.lastCast[key] = now
@@ -1377,15 +1675,46 @@ local function onCastSucceeded(spellID)
   if key == SPELLS.BESTIAL_WRATH or key == SPELLS.RAPID_FIRE or key == SPELLS.ELUNES_LIGHT
       or key == SPELLS.AIMED or key == SPELLS.MULTI or key == SPELLS.SNIPER
       or key == SPELLS.HAWK or key == SPELLS.ARCANE
-      or key == SPELLS.MONGOOSE or key == SPELLS.STRIDER_KICK or key == SPELLS.IMMOLATION_TRAP then
+      or key == SPELLS.MONGOOSE or key == SPELLS.STRIDER_KICK or key == SPELLS.IMMOLATION_TRAP
+      or key == SPELLS.BLOODTHIRST or key == SPELLS.WHIRLWIND or key == SPELLS.DEATH_WISH
+      or key == SPELLS.OVERPOWER or key == SPELLS.SPEARING_STRIKE or key == SPELLS.RECKLESS_SWINGS
+      or key == SPELLS.BERSERKER_RAGE or key == SPELLS.CHARGE or key == SPELLS.INTERCEPT then
     learnCooldown(key, spellID)
   end
   if key == SPELLS.STRIDER_KICK then
     local dur = striderBuffSeconds(spellID)
     state.striderUntil = dur and (now + dur) or 0
   end
+  if key == SPELLS.SUNDER and state.fury then
+    if state.sunderGUID ~= state.targetGUID then
+      state.sunderStacks = 0
+      state.sunderGUID = state.targetGUID
+    end
+    state.sunderStacks = math.min(5, (state.sunderStacks or 0) + 1)
+  end
+  if key == SPELLS.REND and state.fury then
+    local guid = state.targetGUID or "current"
+    state.debuffs[guid] = state.debuffs[guid] or {}
+    state.debuffs[guid][SPELLS.REND] = now + (t.rend_duration or 21)
+    state.rendActive = true
+  end
+  if key == SPELLS.BATTLE_SHOUT then
+    state.battleShoutActive = true
+    state.battleShoutUntil = now + (t.battle_shout_duration or 180)
+  end
+  if key == SPELLS.OVERPOWER then
+    state.overpowerUsable = false
+  end
+  if key == SPELLS.EXECUTE or key == SPELLS.BLOODTHIRST or key == SPELLS.WHIRLWIND then
+    -- A swing ability landing clears a queued Heroic Strike that never fired.
+    if state.heroicQueued and not plainBool(IsCurrentSpell, Data.SPELL_NAMES.heroic_strike) then
+      -- leave queued flag to syncMelee; it reads IsCurrentSpell each tick
+    end
+  end
 
-  syncHawks(now)
+  if not state.fury then
+    syncHawks(now)
+  end
   if ns.HUD then ns.HUD.Refresh() end
   if ns.Probe then ns.Probe.onCast(spellID, key) end
 end
@@ -1506,15 +1835,21 @@ function State.Get()
   local now = GetTime and GetTime() or 0
   updateTarget() -- death does not always fire PLAYER_TARGET_CHANGED
   pruneDebuffs(now)
-  syncHawks(now)
-  refreshAspectHawk()
-  refreshTrueshot()
-  refreshRapidFire(now)
-  refreshSniperRange(now)
+  if not state.fury then
+    syncHawks(now)
+    refreshAspectHawk()
+    refreshTrueshot()
+    refreshRapidFire(now)
+    refreshSniperRange(now)
+  else
+    refreshKnownSpells()
+  end
   learnTooltipCooldowns()
   syncCDM()
-  local missed = Priority.resolveDebuffBars(state, now)
-  if missed and ns.Probe then ns.Probe.note(missed .. " immune") end
+  if not state.fury then
+    local missed = Priority.resolveDebuffBars(state, now)
+    if missed and ns.Probe then ns.Probe.note(missed .. " immune") end
+  end
   syncCdAlerts()
   syncRange()
   syncOom()
@@ -1526,13 +1861,19 @@ function State.Evaluate(now)
   now = now or (GetTime and GetTime() or 0)
   updateTarget()
   pruneDebuffs(now)
-  syncHawks(now)
-  refreshTrueshot()
-  refreshRapidFire(now)
-  refreshSniperRange(now)
+  if not state.fury then
+    syncHawks(now)
+    refreshTrueshot()
+    refreshRapidFire(now)
+    refreshSniperRange(now)
+  else
+    refreshKnownSpells()
+  end
   syncCDM()
-  local missed = Priority.resolveDebuffBars(state, now)
-  if missed and ns.Probe then ns.Probe.note(missed .. " immune") end
+  if not state.fury then
+    local missed = Priority.resolveDebuffBars(state, now)
+    if missed and ns.Probe then ns.Probe.note(missed .. " immune") end
+  end
   syncCdAlerts()
   syncRange()
   syncOom()
@@ -1543,6 +1884,11 @@ end
 function State.Init()
   mergeTimings()
   state.trackSting = State.TrackSting()
+  local class = select(2, UnitClass and UnitClass("player") or nil)
+  state.fury = (class == "WARRIOR")
+  if state.fury then
+    state.melee = false
+  end
   tracker = Hawks.new({
     lifetime = state.timings.hawk_lifetime,
     linkWindow = state.timings.hawk_link_window,
@@ -1550,6 +1896,12 @@ function State.Init()
     arrivalTimeout = state.timings.hawk_arrival_timeout,
   })
   ns.hawkTracker = tracker
+  refreshKnownSpells()
+  if state.fury then
+    syncRage()
+    syncStance()
+    syncWeapon()
+  end
 
   local frame = CreateFrame("Frame")
   frame:RegisterEvent("PLAYER_REGEN_DISABLED")
