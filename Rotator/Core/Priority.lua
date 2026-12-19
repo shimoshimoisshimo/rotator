@@ -770,10 +770,6 @@ local function hawkDeadline(state, now)
   return soonest
 end
 
-local function missesDeadline(at, finish)
-  return at ~= nil and at < finish - 0.0001
-end
-
 --- Evaluate the next spell to press.
 -- Returns { key, ready, readyAt, wait } where ready is true if pressable now.
 function Priority.evaluate(state, now)

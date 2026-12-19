@@ -415,9 +415,9 @@ do
   state.lastCast[S.AIMED] = nil
   sug = Priority.evaluate(state, 12.5)
   assert_eq(sug.key, S.AIMED, "ready aimed beats amber hawk")
-  -- Press in exactly 2s: Aimed ends as the hawk becomes due.
+  -- Hawk press is 2s away, the same length as the Aimed cast. Aimed still starts.
   sug = Priority.evaluate(state, 15)
-  assert_eq(sug.key, S.AIMED, "aimed ok when hawk press is at the end of the cast")
+  assert_eq(sug.key, S.AIMED, "aimed starts when the hawk press is 2s away")
   -- Press in 1.5s (hawk has 2.5s left): Aimed is ready, so it starts.
   sug = Priority.evaluate(state, 15.5)
   assert_eq(sug.key, S.AIMED, "aimed starts while the hawk press is still upcoming")
