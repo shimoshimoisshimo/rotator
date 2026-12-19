@@ -717,17 +717,6 @@ finishTime = function(state, key, now)
   return start + dur
 end
 
--- Higher rank loses to an earlier deadline. Arcane sits under Hawk so a hawk
--- press can take the shared slot; the two still tie in the candidate sort.
-local RANK = {
-  [SPELLS.TRUESHOT] = 0,
-  [SPELLS.MARK] = 1,
-  [SPELLS.STING] = 2,
-  [SPELLS.HAWK] = 3,
-  [SPELLS.ARCANE] = 4,
-  [SPELLS.AIMED] = 5,
-}
-
 --- "mm" when Marksmanship has strictly the most points, otherwise "bm".
 -- Nil inputs mean the trees could not be read.
 function Priority.specFromPoints(bm, mm, sv)
@@ -783,22 +772,6 @@ end
 
 local function missesDeadline(at, finish)
   return at ~= nil and at < finish - 0.0001
-end
-
---- Higher-priority presses this spell would still be occupying.
--- Returns .sting / .hawk absolute times, either of which may be nil.
-local function blockedBy(state, key, now)
-  local finish = finishTime(state, key, now)
-  local reasons = {}
-  if (RANK[key] or 99) > RANK[SPELLS.STING] then
-    local at = stingDeadline(state, now)
-    if missesDeadline(at, finish) then reasons.sting = at end
-  end
-  if (RANK[key] or 99) > RANK[SPELLS.HAWK] then
-    local at = hawkDeadline(state, now)
-    if missesDeadline(at, finish) then reasons.hawk = at end
-  end
-  return reasons
 end
 
 --- Evaluate the next spell to press.
@@ -1174,21 +1147,8 @@ function Priority.evaluateAt(state, now)
   end
 
   -- Shared hawk / arcane. Early Hawk is amber until the press moment, same as Sting.
-  -- Drop a shared spell that would still be on the GCD when Sting or a hawk press is due.
-  -- Arcane blocked only by that hawk press becomes the hawk preview instead.
+  -- A hawk that is due now still beats Aimed. A hawk or sting that comes due later does not.
   local shared, preview = sharedChoice(state, now)
-  if shared == SPELLS.ARCANE and state.hasArcane ~= false then
-    local reasons = blockedBy(state, SPELLS.ARCANE, now)
-    if reasons.hawk and not reasons.sting and state.hasHawk ~= false then
-      local wait = reasons.hawk - now
-      shared = SPELLS.HAWK
-      preview = (hawksUp(state, now) >= 2 and wait > 0.05) and wait or nil
-    elseif reasons.sting or reasons.hawk then
-      shared = nil
-    end
-  elseif shared == SPELLS.HAWK and blockedBy(state, SPELLS.HAWK, now).sting then
-    shared = nil
-  end
   if (shared == SPELLS.HAWK and state.hasHawk ~= false) or (shared == SPELLS.ARCANE and state.hasArcane ~= false) then
     if preview then
       add(shared, { expiring = true, expiresIn = preview })
@@ -1197,28 +1157,19 @@ function Priority.evaluateAt(state, now)
     end
   end
 
-  -- Aimed, only when the cast finishes before the next Sting and the next hawk press.
-  -- Start time includes the global cooldown and Aimed's own cooldown.
+  -- Aimed starts as soon as it is ready when nothing above can be pressed now.
   if state.hasAimed ~= false then
-    local reasons = blockedBy(state, SPELLS.AIMED, now)
-    if not reasons.sting and not reasons.hawk then
-      add(SPELLS.AIMED)
-    end
+    add(SPELLS.AIMED)
   end
 
-  -- Nothing fits before the next refresh. Show that refresh so the plan does not
-  -- fill with a spell the priority will abandon.
+  -- No shot is in the list. Show the next sting or hawk refresh.
   if #candidates == 0 then
     local stingAt = canDebuff and stingDeadline(state, now) or nil
     local hawkAt = (state.hasHawk ~= false) and hawkDeadline(state, now) or nil
     local pick, at = nil, nil
     if stingAt then pick, at = SPELLS.STING, stingAt end
-    if hawkAt then
-      local hawkFinish = math.max(hawkAt, nextGcdTime(state, now)) + (t.gcd or 1.5)
-      local hawkOk = not missesDeadline(stingAt, hawkFinish)
-      if hawkOk and (not at or hawkAt < at) then
-        pick, at = SPELLS.HAWK, hawkAt
-      end
+    if hawkAt and (not at or hawkAt < at) then
+      pick, at = SPELLS.HAWK, hawkAt
     end
     if pick then
       local wait = at - now

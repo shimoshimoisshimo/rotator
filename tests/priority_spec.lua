@@ -220,7 +220,7 @@ do
   assert_eq(q[1] and q[1].key, S.STING, "queue reapplies sting before aimed")
 end
 
--- 5c) Aimed is skipped while Serpent Sting has less than a cast left
+-- 5c) Aimed starts while Serpent Sting is still ticking
 do
   local state = fresh()
   Priority.applyCast(state, S.STING, 0, 0)
@@ -230,14 +230,12 @@ do
   state.castingUntil = 0
   state.lastCast[S.AIMED] = nil
   state.lastShared = 10 -- hawk CD until 16
-  -- rem 1.5s < 2s cast: sting would fall off mid-Aimed
+  -- rem 1.5s: sting is amber, Aimed is ready
   local sug = Priority.evaluate(state, 13.5)
-  assert_eq(sug.key, S.STING, "aimed skipped while sting under cast time")
-  assert_eq(sug.expiring, true, "sting stays amber until the last tick")
-  assert_eq(sug.ready, false, "amber sting is not press-now")
-  -- rem == cast: Aimed ends as sting expires, so it still fits
+  assert_eq(sug.key, S.AIMED, "aimed starts while sting is still ticking")
+  assert_eq(sug.ready, true, "aimed is press-now while sting is amber")
   sug = Priority.evaluate(state, 13)
-  assert_eq(sug.key, S.AIMED, "aimed ok when sting lasts the whole cast")
+  assert_eq(sug.key, S.AIMED, "aimed starts while sting still has a cast left")
   assert_eq(sug.expiring, false, "aimed not expiring")
 end
 
@@ -420,12 +418,17 @@ do
   -- Press in exactly 2s: Aimed ends as the hawk becomes due.
   sug = Priority.evaluate(state, 15)
   assert_eq(sug.key, S.AIMED, "aimed ok when hawk press is at the end of the cast")
-  -- Press in 1.5s (hawk has 2.5s left): Aimed would finish after it was due.
+  -- Press in 1.5s (hawk has 2.5s left): Aimed is ready, so it starts.
   sug = Priority.evaluate(state, 15.5)
-  assert_eq(sug.key, S.HAWK, "aimed skipped while hawk press is inside the cast")
+  assert_eq(sug.key, S.AIMED, "aimed starts while the hawk press is still upcoming")
+  assert_eq(sug.ready, true, "aimed is press-now before the hawk press")
+  state.lastCast[S.AIMED] = 99
+  sug = Priority.evaluate(state, 15.5)
+  assert_eq(sug.key, S.HAWK, "amber hawk shows when aimed is cooling")
   assert_eq(sug.expiring, true, "hawk stays amber until the press")
   assert_eq(sug.ready, false, "amber hawk is not press-now")
   assert_eq(math.abs((sug.expiresIn or 0) - 1.5) < 0.05, true, "hawk countdown is time until the press")
+  state.lastCast[S.AIMED] = nil
   -- At t=17.2 older hawk has 0.8s left → real press.
   state.lastCast[S.AIMED] = 99
   state.lastShared = 11
@@ -439,7 +442,7 @@ do
   assert_eq(sug.key, S.ARCANE, "both hawks past 6s allows arcane")
 end
 
--- 15) Aimed skipped when hawk needed and shared CD < aimed cast
+-- 15) Aimed starts while a missing hawk is still on the shared cooldown
 do
   local state = fresh()
   Priority.applyCast(state, S.MARK, 0, 0)
@@ -448,13 +451,12 @@ do
   state.gcdUntil = 0
   state.castingUntil = 0
   state.lastCast[S.AIMED] = nil
-  -- t=4.5: hawk CD in 1.5s (< 2s cast) → wait for hawk, not Aimed
   local sug = Priority.evaluate(state, 4.5)
-  assert_eq(sug.key, S.HAWK, "aimed skipped for imminent hawk")
-  assert_eq(sug.ready, false, "hawk still on cd")
-  -- t=3: hawk CD in 3s (> 2s cast) → Aimed ok
-  sug = Priority.evaluate(state, 3)
-  assert_eq(sug.key, S.AIMED, "aimed ok when hawk cd > cast")
+  assert_eq(sug.key, S.AIMED, "aimed starts while the missing hawk is still cooling")
+  assert_eq(sug.ready, true, "aimed is press-now before the hawk cooldown ends")
+  sug = Priority.evaluate(state, 6)
+  assert_eq(sug.key, S.HAWK, "hawk is the press once the shared cooldown ends")
+  assert_eq(sug.ready, true, "missing hawk is press-now")
 end
 
 -- Hawk arrival delay variants in rhythm (0s and 1s) via Hawks tracker
@@ -548,7 +550,7 @@ do
   assert_eq(Priority.stingIsImmune(state), false, "late immune does not blacklist")
 end
 
--- 19) GCD delays Aimed past Serpent Sting, so the plan starts with Sting
+-- 19) Aimed starts on the GCD even if Serpent Sting ends during the cast
 do
   local state = fresh()
   Priority.applyCast(state, S.STING, 0, 0) -- exp 15
@@ -559,15 +561,13 @@ do
   state.castingUntil = 0
   state.lastShared = 10 -- arcane/hawk CD until 16
   state.lastCast[S.AIMED] = nil
-  -- rem 2.5s, but Aimed cannot start until 13.2 and would finish at 15.2
   local sug = Priority.evaluate(state, 12.5)
-  assert_eq(sug.key, S.STING, "gcd plus cast skips aimed across sting")
-  assert_eq(sug.expiring, true, "early sting stays amber")
+  assert_eq(sug.key, S.AIMED, "aimed starts on the gcd while sting is still up")
   local q = Priority.queue(state, 12.5, 2)
-  assert_eq(q[1] and q[1].key, S.STING, "queue starts with the sting aimed would miss")
+  assert_eq(q[1] and q[1].key, S.AIMED, "queue starts with aimed while sting ticks")
 end
 
--- 20) Aimed's own cooldown pushes its finish past a hawk press
+-- 20) Aimed starts when it comes ready, even if a hawk press follows
 do
   local state = fresh()
   Priority.applyCast(state, S.MARK, 0, 0)
@@ -578,15 +578,14 @@ do
   state.gcdUntil = 0
   state.castingUntil = 0
   state.lastShared = 12 -- shared CD until 18, after the hawk press
-  state.lastCast[S.AIMED] = 8 -- ready at 14, finishes at 16, before the press at 17
+  state.lastCast[S.AIMED] = 8 -- ready at 14
   local sug = Priority.evaluate(state, 12)
-  assert_eq(sug.key, S.AIMED, "aimed still fits before the hawk press")
-  state.lastCast[S.AIMED] = 10 -- ready at 16, finishes at 18, after the press at 17
+  assert_eq(sug.key, S.AIMED, "aimed is next once its cooldown ends")
+  state.lastCast[S.AIMED] = 10 -- ready at 16, still before the hawk press at 17
   sug = Priority.evaluate(state, 12)
-  assert_eq(sug.key, S.HAWK, "aimed cd finish misses the hawk press")
-  assert_eq(sug.expiring, true, "hawk stays amber until the press")
+  assert_eq(sug.key, S.AIMED, "aimed stays next when it comes ready before the hawk press")
   local q = Priority.queue(state, 12, 2)
-  assert_eq(q[1] and q[1].key, S.HAWK, "queue starts with the hawk, not aimed")
+  assert_eq(q[1] and q[1].key, S.AIMED, "queue starts with aimed, not the later hawk")
 end
 
 -- 21) The next two icons are still the suggestion after you press the first
@@ -917,8 +916,7 @@ do
   local expect = 0.5 + (Data.DEFAULTS.aimed_cast - done)
   assert_near(Priority.castLength(partial, S.AIMED, 0), expect, "haste only covers the buff that is left")
 
-  -- Same window as the GCD-vs-sting case. Unhasted aimed finishes at 15.2.
-  -- Haste frees the player at 14.7, before the sting at 15.
+  -- Same window as the GCD-vs-sting case. Aimed starts on the GCD while sting is still up.
   local state = fresh()
   Priority.applyCast(state, S.STING, 0, 0)
   Priority.applyCast(state, S.MARK, 0, 0)
@@ -930,11 +928,7 @@ do
   state.lastCast[S.AIMED] = nil
   state.rapidFireUntil = 30
   local sug = Priority.evaluate(state, 12.5)
-  assert_eq(sug.key, S.AIMED, "rapid fire lets aimed finish before sting")
-
-  state.rapidFireUntil = 13.0
-  sug = Priority.evaluate(state, 12.5)
-  assert_eq(sug.key, S.STING, "rapid fire that ends before the cast does not shorten aimed")
+  assert_eq(sug.key, S.AIMED, "aimed starts while sting is still up under rapid fire")
 end
 
 -- Marksmanship: Sniper starts while Sting is still outside the refresh window.
