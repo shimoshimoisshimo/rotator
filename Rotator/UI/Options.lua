@@ -7,6 +7,129 @@ local category
 local stingSetting
 local registered = false
 
+-- Pixel input row for Keybind size. The template is in OptionsRows.xml.
+RotatorFontSizeInitializerMixin = {}
+
+function RotatorFontSizeInitializerMixin:GetExtent()
+  return 32
+end
+
+RotatorFontSizeRowMixin = {}
+
+local function commitFontSize(row)
+  if not row or not row.setting or not row.Box then return end
+  local n = tonumber(row.Box:GetText())
+  if n then
+    row.setting:SetValue(n)
+  end
+  row.Box:SetText(tostring(row.setting:GetValue()))
+end
+
+-- Dropdowns and the keybind checkbox sit in one column. The number box
+-- should start on that same left edge instead of the far right of the row.
+local function alignFontSizeBox(row)
+  if not row or not row.Box or not row.GetLeft then return end
+  local rowLeft = row:GetLeft()
+  local parent = row:GetParent()
+  if not rowLeft or not parent or not parent.GetChildren then return end
+  local column
+  local function consider(frame)
+    if not frame or frame == row or not frame.GetLeft or not frame.IsShown or not frame:IsShown() then return end
+    local left = frame:GetLeft()
+    if not left then return end
+    local rel = left - rowLeft
+    if rel > 120 and (not column or rel < column) then
+      column = rel
+    end
+  end
+  local function scan(frame, depth)
+    if not frame or depth > 4 or not frame.GetChildren then return end
+    for _, child in ipairs({ frame:GetChildren() }) do
+      consider(child)
+      scan(child, depth + 1)
+    end
+  end
+  for _, sibling in ipairs({ parent:GetChildren() }) do
+    if sibling ~= row then scan(sibling, 1) end
+  end
+  if not column then return end
+  row.Box:ClearAllPoints()
+  row.Box:SetPoint("LEFT", row, "LEFT", column, 0)
+  if row.Suffix then
+    row.Suffix:ClearAllPoints()
+    row.Suffix:SetPoint("LEFT", row.Box, "RIGHT", 6, 0)
+  end
+end
+
+function RotatorFontSizeRowMixin:Init(initializer)
+  self.initializer = initializer
+  local data = initializer.GetData and initializer:GetData() or {}
+  self.setting = data.setting
+  self.tooltip = data.tooltip
+  if self.Text and self.setting and self.setting.GetName then
+    self.Text:SetText(self.setting:GetName())
+  end
+  if self.Box then
+    self.Box:SetAutoFocus(false)
+    self.Box:SetNumeric(true)
+    self.Box:SetMaxLetters(2)
+    self.Box:SetText(self.setting and tostring(self.setting:GetValue()) or "")
+    self.Box:SetScript("OnEnterPressed", function(box)
+      commitFontSize(self)
+      box:ClearFocus()
+    end)
+    self.Box:SetScript("OnEditFocusLost", function()
+      commitFontSize(self)
+    end)
+    self.Box:SetScript("OnEscapePressed", function(box)
+      box:SetText(self.setting and tostring(self.setting:GetValue()) or "")
+      box:ClearFocus()
+    end)
+  end
+  self:SetScript("OnEnter", function(frame)
+    if not frame.tooltip or not GameTooltip then return end
+    GameTooltip:SetOwner(frame, "ANCHOR_RIGHT")
+    GameTooltip:SetText(frame.tooltip, nil, nil, nil, nil, true)
+    GameTooltip:Show()
+  end)
+  self:SetScript("OnLeave", function()
+    if GameTooltip then GameTooltip:Hide() end
+  end)
+  alignFontSizeBox(self)
+  if C_Timer and C_Timer.After then
+    C_Timer.After(0, function()
+      if self.initializer then alignFontSizeBox(self) end
+    end)
+  end
+end
+
+function RotatorFontSizeRowMixin:Release()
+  if self.Box then
+    self.Box:ClearFocus()
+    self.Box:SetScript("OnEnterPressed", nil)
+    self.Box:SetScript("OnEditFocusLost", nil)
+    self.Box:SetScript("OnEscapePressed", nil)
+  end
+  self:SetScript("OnEnter", nil)
+  self:SetScript("OnLeave", nil)
+  self.initializer = nil
+  self.setting = nil
+  self.tooltip = nil
+end
+
+local function addFontSizeInput(layout, setting, tooltip)
+  if not (layout and layout.AddInitializer and CreateFromMixins and SettingsListElementInitializer) then
+    return false
+  end
+  local ok = pcall(function()
+    local mixin = CreateFromMixins(SettingsListElementInitializer, RotatorFontSizeInitializerMixin)
+    local initializer = mixin
+    initializer:Init("RotatorFontSizeRowTemplate", { setting = setting, tooltip = tooltip })
+    layout:AddInitializer(initializer)
+  end)
+  return ok
+end
+
 local function varTypeBool()
   return (Settings.VarType and Settings.VarType.Boolean) or "boolean"
 end
@@ -98,6 +221,205 @@ local function setHudScale(value)
   end
 end
 
+local function getNextScale()
+  local hud = RotatorDB and RotatorDB.hud
+  local scale = hud and hud.nextScale
+  if type(scale) ~= "number" then
+    scale = hud and hud.scale
+  end
+  if type(scale) ~= "number" then return 1 end
+  return scale
+end
+
+local function setNextScale(value)
+  if ns.HUD and ns.HUD.SetNextScale then
+    ns.HUD.SetNextScale(value)
+  else
+    RotatorDB = RotatorDB or {}
+    RotatorDB.hud = RotatorDB.hud or {}
+    RotatorDB.hud.nextScale = value
+  end
+end
+
+local DEFAULT_ICON_BORDER_HEX = "ffffffff"
+
+local function chromeKind(kind)
+  return kind == "next" and "next" or "hud"
+end
+
+local function choiceOptions(choices)
+  local container = Settings.CreateControlTextContainer()
+  for i = 1, #choices do
+    container:Add(choices[i][1], choices[i][2])
+  end
+  return container:GetData()
+end
+
+local function skinOptions()
+  return choiceOptions({
+    { "classic", "Classic" },
+    { "flat", "Flat" },
+    { "dark", "Dark" },
+    { "blizzard", "Blizzard" },
+  })
+end
+
+local function barBorderOptions()
+  return choiceOptions({
+    { "normal", "Normal" },
+    { "thin", "Thin" },
+    { "none", "None" },
+  })
+end
+
+local function fontOptions()
+  return choiceOptions({
+    { "game", "Game" },
+    { "friz", "Friz" },
+    { "skurri", "Skurri" },
+    { "morpheus", "Morpheus" },
+  })
+end
+
+local function outlineOptions()
+  return choiceOptions({
+    { "game", "Game" },
+    { "none", "None" },
+    { "thin", "Thin" },
+    { "thick", "Thick" },
+  })
+end
+
+local function cdAnimOptions()
+  return choiceOptions({
+    { "swipe", "Swipe" },
+    { "sweep", "Sweep" },
+  })
+end
+
+local function hotkeyPosOptions()
+  return choiceOptions({
+    { "topright", "Top right" },
+    { "topleft", "Top left" },
+    { "top", "Top" },
+    { "bottomright", "Bottom right" },
+    { "bottomleft", "Bottom left" },
+    { "bottom", "Bottom" },
+    { "center", "Center" },
+  })
+end
+
+local function getChromeChoice(kind, field, fallback)
+  if ns.HUD and ns.HUD.GetIconChrome then
+    local value = ns.HUD.GetIconChrome(chromeKind(kind), field)
+    if value ~= nil then return value end
+  end
+  return fallback
+end
+
+local function setChromeChoice(kind, field, value)
+  if ns.HUD and ns.HUD.SetIconChrome then
+    ns.HUD.SetIconChrome(chromeKind(kind), field, value)
+  end
+end
+
+local function getIconBorderStyle(kind)
+  if ns.HUD and ns.HUD.GetIconChrome then
+    return ns.HUD.GetIconChrome(chromeKind(kind), "style") or "none"
+  end
+  local hud = RotatorDB and RotatorDB.hud
+  local key = chromeKind(kind) == "next" and "nextBorderStyle" or "hudBorderStyle"
+  local style = hud and hud[key]
+  if type(style) == "string" and style ~= "" then return style end
+  return "none"
+end
+
+local function setIconBorderStyle(kind, value)
+  if ns.HUD and ns.HUD.SetIconChrome then
+    ns.HUD.SetIconChrome(chromeKind(kind), "style", value)
+  else
+    RotatorDB = RotatorDB or {}
+    RotatorDB.hud = RotatorDB.hud or {}
+    local key = chromeKind(kind) == "next" and "nextBorderStyle" or "hudBorderStyle"
+    RotatorDB.hud[key] = value
+  end
+end
+
+local function getIconBorder(kind)
+  if ns.HUD and ns.HUD.GetIconChrome then
+    return ns.HUD.GetIconChrome(chromeKind(kind), "border") and true or false
+  end
+  local hud = RotatorDB and RotatorDB.hud
+  local key = chromeKind(kind) == "next" and "nextBorder" or "hudBorder"
+  return hud and hud[key] == true
+end
+
+local function setIconBorder(kind, value)
+  if ns.HUD and ns.HUD.SetIconChrome then
+    ns.HUD.SetIconChrome(chromeKind(kind), "border", value and true or false)
+  else
+    RotatorDB = RotatorDB or {}
+    RotatorDB.hud = RotatorDB.hud or {}
+    local key = chromeKind(kind) == "next" and "nextBorder" or "hudBorder"
+    RotatorDB.hud[key] = value and true or false
+  end
+end
+
+local function getIconBorderSize(kind)
+  if ns.HUD and ns.HUD.GetIconChrome then
+    return ns.HUD.GetIconChrome(chromeKind(kind), "size") or 2
+  end
+  local hud = RotatorDB and RotatorDB.hud
+  local key = chromeKind(kind) == "next" and "nextBorderSize" or "hudBorderSize"
+  local size = hud and hud[key]
+  if type(size) ~= "number" then return 2 end
+  return size
+end
+
+local function setIconBorderSize(kind, value)
+  if ns.HUD and ns.HUD.SetIconChrome then
+    ns.HUD.SetIconChrome(chromeKind(kind), "size", value)
+  else
+    RotatorDB = RotatorDB or {}
+    RotatorDB.hud = RotatorDB.hud or {}
+    local key = chromeKind(kind) == "next" and "nextBorderSize" or "hudBorderSize"
+    RotatorDB.hud[key] = value
+  end
+end
+
+local function getHudPreview()
+  if ns.HUD and ns.HUD.PreviewEnabled then return ns.HUD.PreviewEnabled() end
+  local hud = RotatorDB and RotatorDB.hud
+  return hud and hud.preview == true
+end
+
+local function setHudPreview(value)
+  if ns.HUD and ns.HUD.SetPreview then
+    ns.HUD.SetPreview(value and true or false)
+  else
+    RotatorDB = RotatorDB or {}
+    RotatorDB.hud = RotatorDB.hud or {}
+    RotatorDB.hud.preview = value and true or false
+  end
+end
+
+local function getShowHud()
+  if ns.HUD and ns.HUD.HudShown then return ns.HUD.HudShown() end
+  local hud = RotatorDB and RotatorDB.hud
+  if hud and hud.showHud == false then return false end
+  return true
+end
+
+local function setShowHud(value)
+  if ns.HUD and ns.HUD.SetShowHud then
+    ns.HUD.SetShowHud(value and true or false)
+  else
+    RotatorDB = RotatorDB or {}
+    RotatorDB.hud = RotatorDB.hud or {}
+    RotatorDB.hud.showHud = value and true or false
+  end
+end
+
 local function getShowNextIcon()
   local hud = RotatorDB and RotatorDB.hud
   return hud and hud.showNextIcon == true
@@ -166,6 +488,27 @@ local function hexToRgba(hex, fallbackHex)
     b = tonumber(hex:sub(5, 6), 16)
   end
   return (r or 255) / 255, (g or 255) / 255, (b or 255) / 255, (a or 255) / 255
+end
+
+local function getIconBorderHex(kind)
+  if ns.HUD and ns.HUD.GetIconChrome then
+    return colorToHex(ns.HUD.GetIconChrome(chromeKind(kind), "color"), DEFAULT_ICON_BORDER_HEX)
+  end
+  local hud = RotatorDB and RotatorDB.hud
+  local key = chromeKind(kind) == "next" and "nextBorderColor" or "hudBorderColor"
+  return colorToHex(hud and hud[key], DEFAULT_ICON_BORDER_HEX)
+end
+
+local function setIconBorderHex(kind, hex)
+  local r, g, b, a = hexToRgba(hex, DEFAULT_ICON_BORDER_HEX)
+  if ns.HUD and ns.HUD.SetIconChrome then
+    ns.HUD.SetIconChrome(chromeKind(kind), "color", { r = r, g = g, b = b, a = a })
+  else
+    RotatorDB = RotatorDB or {}
+    RotatorDB.hud = RotatorDB.hud or {}
+    local key = chromeKind(kind) == "next" and "nextBorderColor" or "hudBorderColor"
+    RotatorDB.hud[key] = { r = r, g = g, b = b, a = a }
+  end
 end
 
 local function getBorderHex(which)
@@ -255,7 +598,26 @@ function Options.Refresh()
     pcall(Settings.NotifyUpdate, "Rotator_Mode")
     pcall(Settings.NotifyUpdate, "Rotator_HudLocked")
     pcall(Settings.NotifyUpdate, "Rotator_HudScale")
+    pcall(Settings.NotifyUpdate, "Rotator_ShowHud")
     pcall(Settings.NotifyUpdate, "Rotator_ShowNextIcon")
+    pcall(Settings.NotifyUpdate, "Rotator_HudPreview")
+    pcall(Settings.NotifyUpdate, "Rotator_NextIconScale")
+    pcall(Settings.NotifyUpdate, "Rotator_HudSkin")
+    pcall(Settings.NotifyUpdate, "Rotator_HudBarBorder")
+    pcall(Settings.NotifyUpdate, "Rotator_HudFont")
+    pcall(Settings.NotifyUpdate, "Rotator_HudFontSize")
+    pcall(Settings.NotifyUpdate, "Rotator_HudOutline")
+    pcall(Settings.NotifyUpdate, "Rotator_HudHotkey")
+    pcall(Settings.NotifyUpdate, "Rotator_HudHotkeyPos")
+    pcall(Settings.NotifyUpdate, "Rotator_HudCdAnim")
+    pcall(Settings.NotifyUpdate, "Rotator_NextSkin")
+    pcall(Settings.NotifyUpdate, "Rotator_NextBarBorder")
+    pcall(Settings.NotifyUpdate, "Rotator_NextFont")
+    pcall(Settings.NotifyUpdate, "Rotator_NextFontSize")
+    pcall(Settings.NotifyUpdate, "Rotator_NextOutline")
+    pcall(Settings.NotifyUpdate, "Rotator_NextHotkey")
+    pcall(Settings.NotifyUpdate, "Rotator_NextHotkeyPos")
+    pcall(Settings.NotifyUpdate, "Rotator_NextCdAnim")
     pcall(Settings.NotifyUpdate, "Rotator_TestMode")
     pcall(Settings.NotifyUpdate, "Rotator_PressBorderColor")
     pcall(Settings.NotifyUpdate, "Rotator_NextBorderColor")
@@ -341,6 +703,15 @@ function Options.Init()
   end
 
   section("HUD")
+  local showHudSetting = Settings.RegisterProxySetting(
+    cat, "Rotator_ShowHud", varTypeBool(), "Show HUD", defaultTrue(),
+    getShowHud, setShowHud
+  )
+  Settings.CreateCheckbox(
+    cat, showHudSetting,
+    "Shows the plan HUD: main icon, queue, and cooldown row. The next action icon has its own checkbox."
+  )
+
   local lockSetting = Settings.RegisterProxySetting(
     cat, "Rotator_HudLocked", varTypeBool(), "Lock HUD", defaultTrue(),
     getHudLocked, setHudLocked
@@ -371,6 +742,33 @@ function Options.Init()
       .. "The plan HUD stays as it is. Unlock the HUD to drag the icon."
   )
 
+  if Settings.CreateSlider and Settings.CreateSliderOptions then
+    local nextScaleSetting = Settings.RegisterProxySetting(
+      cat, "Rotator_NextIconScale", varTypeNumber(), "Next action icon scale", 1,
+      getNextScale, setNextScale
+    )
+    local nextSliderOptions = Settings.CreateSliderOptions(0.5, 2.0, 0.05)
+    if nextSliderOptions.SetLabelFormatter and MinimalSliderWithSteppersMixin and FormatPercentage then
+      pcall(function()
+        nextSliderOptions:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, FormatPercentage)
+      end)
+    end
+    Settings.CreateSlider(
+      cat, nextScaleSetting, nextSliderOptions,
+      "Size of the next action icon. Independent of the plan HUD scale."
+    )
+  end
+
+  local previewSetting = Settings.RegisterProxySetting(
+    cat, "Rotator_HudPreview", varTypeBool(), "HUD preview", defaultFalse(),
+    getHudPreview, setHudPreview
+  )
+  Settings.CreateCheckbox(
+    cat, previewSetting,
+    "Shows the plan HUD and the next action icon with no target, and walks the current rotation "
+      .. "in priority order, including cooldown sweeps and Sting refreshes. Same as /rotator preview."
+  )
+
   if layout and layout.AddInitializer and CreateSettingsButtonInitializer then
     pcall(function()
       layout:AddInitializer(CreateSettingsButtonInitializer(
@@ -386,6 +784,43 @@ function Options.Init()
       ))
     end)
   end
+
+  local function addAppearance(kind, prefix, title)
+    section(title)
+    if not (Settings.CreateDropdown and Settings.CreateControlTextContainer) then return end
+    local function dropdown(variable, label, fallback, getterField, options, tooltip)
+      local setting = Settings.RegisterProxySetting(
+        cat, variable, varTypeString(), label, fallback,
+        function() return getChromeChoice(kind, getterField, fallback) end,
+        function(value) setChromeChoice(kind, getterField, value) end
+      )
+      Settings.CreateDropdown(cat, setting, options, tooltip)
+    end
+    dropdown(prefix .. "Skin", "Skin", "flat", "skin", skinOptions, "Classic and Blizzard use the action-button frame. Flat is the plain icon. Dark adds a dark slot.")
+    dropdown(prefix .. "BarBorder", "Border", "none", "barBorder", barBorderOptions, "Normal, thin, or no border around the icons.")
+    dropdown(prefix .. "CdAnim", "Cooldown animation", "swipe", "cdAnim", cdAnimOptions, "Swipe is the clock-style cooldown. Sweep is a vertical shade that clears as the cooldown or GCD finishes.")
+    dropdown(prefix .. "Font", "Keybind font", "game", "font", fontOptions, "Font for the keybind text on the icons.")
+    local defaultPx = kind == "next" and 14 or 12
+    local sizeSetting = Settings.RegisterProxySetting(
+      cat, prefix .. "FontSize", varTypeNumber(), "Keybind size", defaultPx,
+      function() return getChromeChoice(kind, "fontSize", defaultPx) end,
+      function(value) setChromeChoice(kind, "fontSize", value) end
+    )
+    local sizeTip = "Keybind text size in pixels."
+    if not addFontSizeInput(layout, sizeSetting, sizeTip) and Settings.CreateSlider and Settings.CreateSliderOptions then
+      Settings.CreateSlider(cat, sizeSetting, Settings.CreateSliderOptions(6, 32, 1), sizeTip)
+    end
+    dropdown(prefix .. "Outline", "Keybind outline", "game", "outline", outlineOptions, "Outline on the keybind text.")
+    local hotkeySetting = Settings.RegisterProxySetting(
+      cat, prefix .. "Hotkey", varTypeBool(), "Show keybind", defaultTrue(),
+      function() return getChromeChoice(kind, "hotkey", true) end,
+      function(value) setChromeChoice(kind, "hotkey", value) end
+    )
+    Settings.CreateCheckbox(cat, hotkeySetting, "Shows the action-bar keybind on the icons.")
+    dropdown(prefix .. "HotkeyPos", "Keybind position", "topright", "hotkeyPos", hotkeyPosOptions, "Where the keybind text sits on the icon.")
+  end
+  addAppearance("hud", "Rotator_Hud", "HUD appearance")
+  addAppearance("next", "Rotator_Next", "Next action appearance")
 
   section("Highlights")
   local function addBorderColor(which, variable, label, tooltip, defaultHex)

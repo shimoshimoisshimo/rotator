@@ -115,7 +115,7 @@ end
 local function printHelp()
   print("|cff00ff00Rotator|r hunter priority HUD")
   print("  /rotator lock | unlock")
-  print("  /rotator scale <50-200>")
+  print("  /rotator scale <50-200>  — plan HUD; next action icon scale is in options")
   print("  /rotator reset")
   print("  /rotator probe [on|off]")
   print("  /rotator aspect   — debug Aspect of the Hawk detection")
@@ -129,6 +129,7 @@ local function printHelp()
   print("  /rotator options  — open the Rotator options panel")
   print("  /rotator track    — debug tracking vs the target's creature type")
   print("  /rotator macro    — pick up RotTrack; shift|ctrl|alt <type> sets a modifier")
+  print("  /rotator preview  — show the HUD and next action icon with no target")
   print("  /rotator test     — Essential Cooldowns countdown bar")
   print("  /rotator help")
 end
@@ -306,6 +307,22 @@ local function onSlash(msg)
         print("|cff00ff00Rotator:|r " .. ns.Tracking.SetMod(mod:lower(), word:lower()))
       else
         ns.Tracking.PickupMacro()
+      end
+    end
+  elseif cmd == "preview" then
+    if not ns.HUD or not ns.HUD.SetPreview then
+      print("|cff00ff00Rotator:|r HUD preview is not ready")
+    else
+      local arg = (rest or ""):lower()
+      local on = not ns.HUD.PreviewEnabled()
+      if arg == "on" then on = true end
+      if arg == "off" then on = false end
+      ns.HUD.SetPreview(on)
+      if ns.Options and ns.Options.Refresh then pcall(ns.Options.Refresh) end
+      if on then
+        print("|cff00ff00Rotator:|r HUD preview on")
+      else
+        print("|cff00ff00Rotator:|r HUD preview off")
       end
     end
   elseif cmd == "test" or cmd == "testmode" then

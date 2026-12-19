@@ -72,13 +72,16 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 | `/rotator options` | Open the Rotator options panel (same as Esc → Options → AddOns → Rotator). Includes the next action icon and current/next action-bar border colors |
 | `/rotator binds` | Print action-bar keybinds for tracked spells |
 | `/rotator cdm` | Print Cooldown Manager tracked auras (Mark, Sting, Rapid Fire, Aspect, Trueshot) |
+| `/rotator preview` | Show the plan HUD and next action icon with sample spells when you have no target. `on` / `off` forces it |
 | `/rotator test` | Show or hide the Essential Cooldowns check bar. `on` / `off` forces it |
 | `/rotator aspect` | Print Aspect of the Hawk detection |
 
 ## What it shows
 
-- **Main icon and two queue icons** — one plan (ready vs dimmed wait; red wash OOR/deadzone; blue wash OOM; action-bar keybind). Each icon is what comes after you press the one before it. A ready spell is shown even if a higher one comes off cooldown later.
-- **Next action icon** — optional large icon for the current press, near your character. Off by default. Esc → Options → AddOns → Rotator → HUD. Unlock the HUD to drag it.
+- **Main icon and two queue icons** — one plan (ready vs dimmed wait; red wash OOR/deadzone; blue wash OOM; action-bar keybind). Each icon is what comes after you press the one before it. A ready spell is shown even if a higher one comes off cooldown later. Turn the plan HUD off with Esc → Options → AddOns → Rotator → HUD → Show HUD.
+- **Next action icon** — optional large icon for the current press, near your character. Off by default. Esc → Options → AddOns → Rotator → HUD. Unlock the HUD to drag it. Its own scale slider is on the same page.
+- **Appearance** — skin (Classic, Flat, Dark, Blizzard), border (Normal, Thin, None), cooldown swipe or sweep, keybind font, size in pixels, outline, position, and whether the keybind is shown. Separate pages for the plan HUD and the next action icon. Esc → Options → AddOns → Rotator.
+- **HUD preview** — with no target, walks the current plan in priority order, including cooldown sweeps and Serpent Sting refreshes, so skin, border, and font can be checked. Esc → Options → AddOns → Rotator → HUD, or `/rotator preview`.
 - **Action-bar borders** — current press (default green) and next spell (default amber). Colors are under Esc → Options → AddOns → Rotator → Highlights.
 - **Cooldown row** — Raptor Strike (Survival Melee), Rapid Fire and Elune's Light. These never take the main icon. Keybinds included.
 - **Pre-pull** — Aspect of the Hawk → Trueshot Aura → Hunter's Mark when out of combat with a live hostile

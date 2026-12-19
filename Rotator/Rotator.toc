@@ -16,4 +16,5 @@ Core\State.lua
 Core\TestMode.lua
 UI\HUD.lua
 UI\Options.lua
+UI\OptionsRows.xml
 Rotator.lua

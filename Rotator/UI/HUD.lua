@@ -25,6 +25,9 @@ local RANGE_LABEL = {
 
 local DEFAULT_PRESS_COLOR = { r = 0.25, g = 1, b = 0.4, a = 1 }
 local DEFAULT_NEXT_COLOR = { r = 0.95, g = 0.7, b = 0.15, a = 1 }
+local DEFAULT_ICON_BORDER = { r = 1, g = 1, b = 1, a = 1 }
+local chromeButtons = {}
+local migrateFontSize
 
 local function copyColor(c, default)
   default = default or DEFAULT_PRESS_COLOR
@@ -59,15 +62,72 @@ local function db()
   if hud.showNextIcon == nil then
     hud.showNextIcon = false
   end
+  if hud.showHud == nil then
+    hud.showHud = true
+  end
   if type(hud.nextPoint) ~= "string" then hud.nextPoint = "CENTER" end
   if type(hud.nextRelativePoint) ~= "string" then hud.nextRelativePoint = "CENTER" end
   if type(hud.nextX) ~= "number" then hud.nextX = NEXT_DEFAULT_X end
   if type(hud.nextY) ~= "number" then hud.nextY = NEXT_DEFAULT_Y end
+  if type(hud.nextScale) ~= "number" then
+    -- Keep the size people already have until they pick a next-icon scale.
+    hud.nextScale = type(hud.scale) == "number" and hud.scale or 1
+  end
+  if hud.hudBorder == nil then hud.hudBorder = false end
+  if type(hud.hudBorderStyle) ~= "string" then
+    hud.hudBorderStyle = hud.hudBorder and "pixel" or "none"
+  end
+  if type(hud.hudBorderSize) ~= "number" then hud.hudBorderSize = 2 end
+  if type(hud.hudBorderColor) ~= "table" then
+    hud.hudBorderColor = copyColor(nil, DEFAULT_ICON_BORDER)
+  end
+  if hud.nextBorder == nil then hud.nextBorder = false end
+  if type(hud.nextBorderStyle) ~= "string" then
+    hud.nextBorderStyle = hud.nextBorder and "pixel" or "none"
+  end
+  if type(hud.nextBorderSize) ~= "number" then hud.nextBorderSize = 2 end
+  if type(hud.nextBorderColor) ~= "table" then
+    hud.nextBorderColor = copyColor(nil, DEFAULT_ICON_BORDER)
+  end
+  if type(hud.hudSkin) ~= "string" then hud.hudSkin = "flat" end
+  if type(hud.hudBarBorder) ~= "string" then hud.hudBarBorder = "none" end
+  if type(hud.hudFont) ~= "string" then hud.hudFont = "game" end
+  if type(hud.hudOutline) ~= "string" then hud.hudOutline = "game" end
+  if hud.hudHotkey == nil then hud.hudHotkey = true end
+  if type(hud.hudHotkeyPos) ~= "string" then hud.hudHotkeyPos = "topright" end
+  if hud.hudCdAnim ~= "sweep" and hud.hudCdAnim ~= "swipe" then hud.hudCdAnim = "swipe" end
+  if type(hud.nextSkin) ~= "string" then hud.nextSkin = "flat" end
+  if type(hud.nextBarBorder) ~= "string" then hud.nextBarBorder = "none" end
+  if type(hud.nextFont) ~= "string" then hud.nextFont = "game" end
+  if type(hud.nextOutline) ~= "string" then hud.nextOutline = "game" end
+  if hud.nextHotkey == nil then hud.nextHotkey = true end
+  if type(hud.nextHotkeyPos) ~= "string" then hud.nextHotkeyPos = "topright" end
+  if hud.nextCdAnim ~= "sweep" and hud.nextCdAnim ~= "swipe" then hud.nextCdAnim = "swipe" end
+  -- Size used to be a percent. Values above the pixel max are that old scale.
+  hud.hudFontSize = migrateFontSize(hud.hudFontSize, "hud")
+  hud.nextFontSize = migrateFontSize(hud.nextFontSize, "next")
+  if type(hud.nextOutline) ~= "string" then hud.nextOutline = "game" end
+  if hud.preview == nil then hud.preview = false end
   return hud
 end
 
+local function previewEnabled()
+  return db().preview == true
+end
+
+local function hudEnabled()
+  return db().showHud ~= false
+end
+
+local function clampScale(scale)
+  scale = tonumber(scale) or 1
+  if scale < 0.5 then return 0.5 end
+  if scale > 2.0 then return 2.0 end
+  return scale
+end
+
 local function nextIconEnabled()
-  return db().showNextIcon == true
+  return db().showNextIcon == true or previewEnabled()
 end
 
 local MOVE_LABEL = {
@@ -87,9 +147,444 @@ local function iconTexture(key)
   return "Interface\\Icons\\INV_Misc_QuestionMark"
 end
 
-local function makeIcon(parent, size)
+local function clampBorderSize(n)
+  n = math.floor((tonumber(n) or 2) + 0.5)
+  if n < 1 then return 1 end
+  if n > 8 then return 8 end
+  return n
+end
+
+local BORDER_STYLES = {
+  none = true,
+  pixel = true,
+  quickslot = true,
+  tooltip = true,
+  dialog = true,
+  dialoggold = true,
+}
+
+local BACKDROP_BORDERS = {
+  tooltip = { edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12 },
+  dialog = { edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", edgeSize = 16 },
+  dialoggold = { edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", edgeSize = 16 },
+}
+
+local function normalizeBorderStyle(style)
+  if type(style) == "string" and BORDER_STYLES[style] then return style end
+  return "none"
+end
+
+local SKINS = { classic = true, flat = true, dark = true, blizzard = true }
+local BAR_BORDERS = { normal = true, thin = true, none = true }
+local FONTS = { game = true, friz = true, skurri = true, morpheus = true }
+local OUTLINES = { game = true, none = true, thin = true, thick = true }
+local HOTKEY_POS = {
+  topright = { "TOPRIGHT", -2, -2, "RIGHT" },
+  topleft = { "TOPLEFT", 2, -2, "LEFT" },
+  top = { "TOP", 0, -2, "CENTER" },
+  bottomright = { "BOTTOMRIGHT", -2, 2, "RIGHT" },
+  bottomleft = { "BOTTOMLEFT", 2, 2, "LEFT" },
+  bottom = { "BOTTOM", 0, 2, "CENTER" },
+  center = { "CENTER", 0, 0, "CENTER" },
+}
+local FONT_FILES = {
+  friz = "Fonts\\FRIZQT__.TTF",
+  skurri = "Fonts\\SKURRI.TTF",
+  morpheus = "Fonts\\MORPHEUS.TTF",
+}
+
+local function pick(value, allowed, fallback)
+  if type(value) == "string" and allowed[value] then return value end
+  return fallback
+end
+
+local FONT_SIZE_MIN = 6
+local FONT_SIZE_MAX = 32
+
+local function defaultFontSize(kind)
+  return kind == "next" and 14 or 12
+end
+
+local function clampFontSize(n, fallback)
+  n = tonumber(n) or fallback or 12
+  n = math.floor(n + 0.5)
+  if n < FONT_SIZE_MIN then return FONT_SIZE_MIN end
+  if n > FONT_SIZE_MAX then return FONT_SIZE_MAX end
+  return n
+end
+
+-- Saved sizes were a percent of the normal font (50-200). Convert those once.
+migrateFontSize = function(n, kind)
+  local base = defaultFontSize(kind)
+  n = tonumber(n)
+  if not n then return base end
+  if n > FONT_SIZE_MAX then
+    n = base * (n / 100)
+  end
+  return clampFontSize(n, base)
+end
+
+local function chromeStyle(kind)
+  local hud = db()
+  local prefix = kind == "next" and "next" or "hud"
+  local border = pick(hud[prefix .. "BarBorder"], BAR_BORDERS, "none")
+  local size = 0
+  if border == "thin" then size = 1 end
+  if border == "normal" then size = 3 end
+  return {
+    skin = pick(hud[prefix .. "Skin"], SKINS, "flat"),
+    barBorder = border,
+    border = border ~= "none",
+    size = size,
+    color = copyColor(hud[prefix .. "BorderColor"], DEFAULT_ICON_BORDER),
+    font = pick(hud[prefix .. "Font"], FONTS, "game"),
+    fontSize = clampFontSize(hud[prefix .. "FontSize"], defaultFontSize(kind)),
+    outline = pick(hud[prefix .. "Outline"], OUTLINES, "game"),
+    showHotkey = hud[prefix .. "Hotkey"] ~= false,
+    hotkeyPos = HOTKEY_POS[hud[prefix .. "HotkeyPos"]] and hud[prefix .. "HotkeyPos"] or "topright",
+  }
+end
+
+local function ensureMask(btn, tex)
+  if not tex or not tex.AddMaskTexture or not btn.CreateMaskTexture then return nil end
+  btn._masks = btn._masks or {}
+  btn._maskAttached = btn._maskAttached or {}
+  local mask = btn._masks[tex]
+  if not mask then
+    local ok, created = pcall(btn.CreateMaskTexture, btn)
+    if not ok or not created then return nil end
+    mask = created
+    btn._masks[tex] = mask
+  end
+  -- Flat and Dark remove the mask. Reuse has to attach it again.
+  if not btn._maskAttached[tex] then
+    if tex.RemoveMaskTexture then
+      pcall(tex.RemoveMaskTexture, tex, mask)
+    end
+    local ok = pcall(tex.AddMaskTexture, tex, mask)
+    if ok then btn._maskAttached[tex] = true end
+  end
+  return mask
+end
+
+local function clearTextureMask(btn, tex)
+  if not tex or not btn._masks then return end
+  local mask = btn._masks[tex]
+  if mask and tex.RemoveMaskTexture then
+    pcall(tex.RemoveMaskTexture, tex, mask)
+  end
+  if btn._maskAttached then btn._maskAttached[tex] = nil end
+  if mask then
+    mask:Hide()
+    mask:ClearAllPoints()
+  end
+end
+
+-- The action-button mask is larger than the icon. Stretching it onto the icon
+-- shrinks the art, so keep the atlas size and scale it with the button.
+local function setBlizzardMask(btn, tex)
+  local mask = ensureMask(btn, tex)
+  if not mask or not mask.SetAtlas then
+    clearTextureMask(btn, tex)
+    return
+  end
+  -- Measure the atlas once. Later passes reuse that size: SetAtlas does not
+  -- always undo the previous SetSize, and scaling again crops the icon.
+  mask:ClearAllPoints()
+  local ok = pcall(mask.SetAtlas, mask, "UI-HUD-ActionBar-IconFrame-Mask", true)
+  if not ok then
+    clearTextureMask(btn, tex)
+    return
+  end
+  local mw, mh = btn._blizzardMaskW, btn._blizzardMaskH
+  if type(mw) ~= "number" or type(mh) ~= "number" then
+    mw, mh = mask:GetSize()
+    if type(mw) == "number" and type(mh) == "number" and mw >= 40 and mh >= 40 then
+      btn._blizzardMaskW, btn._blizzardMaskH = mw, mh
+    end
+  end
+  local icon = btn._iconSize or 36
+  if type(mw) ~= "number" or type(mh) ~= "number" or mw < 40 or mh < 40 then
+    clearTextureMask(btn, tex)
+    return
+  end
+  local scale = icon / 45
+  mask:ClearAllPoints()
+  mask:SetPoint("CENTER", tex, "CENTER", 0, 0)
+  mask:SetSize(mw * scale, mh * scale)
+  mask:Show()
+end
+
+local function placeInset(btn, region, inset)
+  if not region or not region.ClearAllPoints then return end
+  region:ClearAllPoints()
+  region:SetPoint("TOPLEFT", btn, "TOPLEFT", inset, -inset)
+  region:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -inset, inset)
+end
+
+local function layoutEdges(btn, thickness, color)
+  if not btn.edges then return end
+  local top, bottom, left, right = btn.edges[1], btn.edges[2], btn.edges[3], btn.edges[4]
+  for i = 1, 4 do
+    btn.edges[i]:SetColorTexture(color.r, color.g, color.b, color.a)
+    btn.edges[i]:ClearAllPoints()
+  end
+  top:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
+  top:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 0, 0)
+  top:SetHeight(thickness)
+  bottom:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 0)
+  bottom:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 0, 0)
+  bottom:SetHeight(thickness)
+  left:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
+  left:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 0)
+  left:SetWidth(thickness)
+  right:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 0, 0)
+  right:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 0, 0)
+  right:SetWidth(thickness)
+end
+
+local function hideBorderChrome(btn)
+  if btn.plate then btn.plate:Hide() end
+  if btn.edges then
+    for i = 1, #btn.edges do btn.edges[i]:Hide() end
+  end
+  if btn.slotBorder then btn.slotBorder:Hide() end
+  if btn.borderFrame then
+    if btn.borderFrame.SetBackdrop then
+      pcall(btn.borderFrame.SetBackdrop, btn.borderFrame, nil)
+    end
+    btn.borderFrame:Hide()
+  end
+end
+
+local function applyBackdropBorder(btn, style)
+  local spec = BACKDROP_BORDERS[style.style]
+  local frame = btn.borderFrame
+  if not spec or not frame or not frame.SetBackdrop then return false end
+  local edgeSize = math.max(8, math.min(24, spec.edgeSize + (style.size - 2) * 2))
+  local ok = pcall(frame.SetBackdrop, frame, {
+    edgeFile = spec.edgeFile,
+    edgeSize = edgeSize,
+  })
+  if not ok then return false end
+  if frame.SetBackdropBorderColor then
+    pcall(frame.SetBackdropBorderColor, frame, style.color.r, style.color.g, style.color.b, style.color.a)
+  end
+  frame:ClearAllPoints()
+  frame:SetPoint("TOPLEFT", btn, "TOPLEFT", -4, 4)
+  frame:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 4, -4)
+  frame:Show()
+  return true
+end
+
+local function skinInset(skin)
+  if skin == "classic" then return 4 end
+  if skin == "dark" then return 2 end
+  return 0
+end
+
+local function showSlotSkin(btn, skin)
+  if not btn.slotBorder then return end
+  local w = btn._iconSize or 36
+  local h = w
+  btn.slotBorder:ClearAllPoints()
+  btn.slotBorder:SetPoint("CENTER", btn, "CENTER", 0, 0)
+  btn.slotBorder:SetVertexColor(1, 1, 1, 1)
+  if skin == "blizzard" and btn.slotBorder.SetAtlas then
+    -- Flat and Dark hide this texture with no file. Show it and clear the old
+    -- art before SetAtlas, or the frame can stay blank after those skins.
+    btn.slotBorder:Show()
+    if btn.slotBorder.SetTexture then btn.slotBorder:SetTexture(nil) end
+    local atlasOk = true
+    if C_Texture and C_Texture.GetAtlasInfo then
+      atlasOk = C_Texture.GetAtlasInfo("UI-HUD-ActionBar-IconFrame") ~= nil
+    end
+    local ok, applied = pcall(btn.slotBorder.SetAtlas, btn.slotBorder, "UI-HUD-ActionBar-IconFrame", false)
+    if atlasOk and ok and applied ~= false then
+      -- Game art is 46x45 on a 45x45 button. The icon fills that button.
+      btn.slotBorder:SetSize(w * (46 / 45), h)
+      btn.slotBorder:Show()
+      return
+    end
+  end
+  if skin == "classic" or skin == "blizzard" then
+    btn.slotBorder:SetTexture("Interface\\Buttons\\UI-Quickslot2")
+    btn.slotBorder:SetSize(w * 1.7, h * 1.7)
+    btn.slotBorder:Show()
+  end
+end
+
+local function placeHotkey(btn)
+  local fs = btn and btn.hotkey
+  if not fs then return end
+  local style = chromeStyle(btn._chromeKind)
+  local pos = HOTKEY_POS[style.hotkeyPos] or HOTKEY_POS.topright
+  fs:ClearAllPoints()
+  fs:SetPoint(pos[1], btn, pos[1], pos[2], pos[3])
+  if fs.SetJustifyH then fs:SetJustifyH(pos[4]) end
+  if not style.showHotkey then
+    fs:Hide()
+  elseif fs:GetText() and fs:GetText() ~= "" then
+    fs:Show()
+  end
+end
+
+local function applyHotkeyFont(btn)
+  local fs = btn and btn.hotkey
+  if not fs then return end
+  local style = chromeStyle(btn._chromeKind)
+  local object = btn._chromeKind == "next" and "NumberFontNormal" or "NumberFontNormalSmall"
+  -- Reset to the font object first. Refresh reapplies chrome, so the size must
+  -- come from this base and not from the already-scaled font.
+  local reset = fs.SetFontObject and pcall(fs.SetFontObject, fs, object)
+  if reset or not btn._hotkeyBaseSize then
+    local ok, path, size, flags = pcall(fs.GetFont, fs)
+    if ok and tonumber(size) and tonumber(size) > 0 and tonumber(size) <= 32 then
+      btn._hotkeyBasePath = path
+      btn._hotkeyBaseSize = tonumber(size)
+      btn._hotkeyBaseFlags = flags
+    end
+  end
+  local base = btn._hotkeyBaseSize or (btn._chromeKind == "next" and 14 or 12)
+  local path = btn._hotkeyBasePath
+  if style.font ~= "game" and FONT_FILES[style.font] then
+    path = FONT_FILES[style.font]
+  end
+  local size = clampFontSize(style.fontSize, base)
+  local outline = btn._hotkeyBaseFlags or ""
+  if style.outline == "none" then
+    outline = ""
+  elseif style.outline == "thin" then
+    outline = "OUTLINE"
+  elseif style.outline == "thick" then
+    outline = "THICKOUTLINE"
+  end
+  if path and fs.SetFont then
+    pcall(fs.SetFont, fs, path, size, outline)
+  end
+  if fs.SetShadowOffset then
+    if style.outline == "none" or style.outline == "thin" or style.outline == "thick" then
+      fs:SetShadowOffset(0, 0)
+    else
+      fs:SetShadowOffset(1, -1)
+    end
+  end
+end
+
+local applyCdAnim
+
+local function applyIconChrome(btn)
+  if not btn then return end
+  local style = chromeStyle(btn._chromeKind)
+  local inset = skinInset(style.skin) + (style.border and style.size or 0)
+  local borderColor = style.skin == "dark" and { r = 0.05, g = 0.05, b = 0.05, a = 1 } or style.color
+
+  if btn.tex and btn.tex.SetTexCoord then
+    btn.tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  end
+  placeInset(btn, btn.tex, inset)
+  placeInset(btn, btn.dim, inset)
+  placeInset(btn, btn.oor, inset)
+  placeInset(btn, btn.oom, inset)
+  placeInset(btn, btn.expiring, inset)
+  placeInset(btn, btn.queuedWash, inset)
+  placeInset(btn, btn.cd, inset)
+
+  hideBorderChrome(btn)
+
+  if style.skin == "dark" and btn.plate then
+    btn.plate:SetColorTexture(0.02, 0.02, 0.02, 0.95)
+    btn.plate:ClearAllPoints()
+    btn.plate:SetAllPoints(btn)
+    btn.plate:Show()
+  end
+
+  showSlotSkin(btn, style.skin)
+
+  if btn.edges then
+    local showEdges = style.border
+    if showEdges then layoutEdges(btn, style.size, borderColor) end
+    for i = 1, #btn.edges do
+      if showEdges then btn.edges[i]:Show() else btn.edges[i]:Hide() end
+    end
+  end
+
+  applyCdAnim(btn)
+  applyHotkeyFont(btn)
+  placeHotkey(btn)
+  if btn.hotkey and btn.hotkey.SetDrawLayer then
+    pcall(btn.hotkey.SetDrawLayer, btn.hotkey, "OVERLAY", 7)
+  end
+  if btn.rem and btn.rem.SetDrawLayer then
+    pcall(btn.rem.SetDrawLayer, btn.rem, "OVERLAY", 7)
+  end
+  if btn.slotBorder and btn.slotBorder.SetDrawLayer then
+    pcall(btn.slotBorder.SetDrawLayer, btn.slotBorder, "OVERLAY", 3)
+  end
+
+  local function maskRegion(region)
+    if style.skin == "blizzard" then
+      setBlizzardMask(btn, region)
+    else
+      clearTextureMask(btn, region)
+    end
+  end
+
+  clearTextureMask(btn, btn.plate)
+  maskRegion(btn.tex)
+  maskRegion(btn.dim)
+  maskRegion(btn.oor)
+  maskRegion(btn.oom)
+  maskRegion(btn.expiring)
+  maskRegion(btn.queuedWash)
+  maskRegion(btn.sweep)
+  if btn.cd and btn.cd.GetRegions then
+    local regions = { btn.cd:GetRegions() }
+    for i = 1, #regions do
+      local region = regions[i]
+      if region and region.AddMaskTexture then
+        maskRegion(region)
+      end
+    end
+  end
+end
+
+local function prepareChrome(btn, kind)
+  btn._chromeKind = kind or "hud"
+  btn.plate = btn:CreateTexture(nil, "BACKGROUND")
+  btn.plate:SetAllPoints()
+  btn.plate:Hide()
+  btn.edges = {}
+  for i = 1, 4 do
+    local edge = btn:CreateTexture(nil, "OVERLAY")
+    edge:Hide()
+    btn.edges[i] = edge
+  end
+  btn.slotBorder = btn:CreateTexture(nil, "OVERLAY")
+  btn.slotBorder:Hide()
+  local template = BackdropTemplateMixin and "BackdropTemplate" or nil
+  local ok, borderFrame = pcall(CreateFrame, "Frame", nil, btn, template)
+  if ok and borderFrame then
+    btn.borderFrame = borderFrame
+    borderFrame:SetAllPoints()
+    borderFrame:EnableMouse(false)
+    borderFrame:Hide()
+  end
+  chromeButtons[#chromeButtons + 1] = btn
+  applyIconChrome(btn)
+end
+
+function HUD.ApplyChrome()
+  for i = 1, #chromeButtons do
+    pcall(applyIconChrome, chromeButtons[i])
+  end
+  if nextBtn then pcall(applyIconChrome, nextBtn) end
+end
+
+local function makeIcon(parent, size, chromeKind)
   local btn = CreateFrame("Frame", nil, parent)
   btn:SetSize(size, size)
+  btn._iconSize = size
 
   btn.tex = btn:CreateTexture(nil, "ARTWORK")
   btn.tex:SetAllPoints()
@@ -150,19 +645,83 @@ local function makeIcon(parent, size)
   end
   btn.rem:Hide()
 
+  prepareChrome(btn, chromeKind or "hud")
   btn:Hide()
   return btn
 end
 
 local function setHotkey(btn, key)
   if not btn.hotkey then return end
+  local style = chromeStyle(btn._chromeKind)
   local text = key and Keybinds and Keybinds.Get and Keybinds.Get(key)
-  if text and text ~= "" then
+  if style.showHotkey and text and text ~= "" then
     btn.hotkey:SetText(text)
     btn.hotkey:Show()
   else
     btn.hotkey:SetText("")
     btn.hotkey:Hide()
+  end
+  placeHotkey(btn)
+end
+
+local function cdAnim(btn)
+  local hud = db()
+  local key = (btn and btn._chromeKind == "next") and "nextCdAnim" or "hudCdAnim"
+  if hud[key] == "sweep" then return "sweep" end
+  return "swipe"
+end
+
+local function hideSweep(btn)
+  if btn and btn.sweep then btn.sweep:Hide() end
+end
+
+local function updateSweep(btn, now)
+  if not btn or cdAnim(btn) ~= "sweep" then
+    hideSweep(btn)
+    return
+  end
+  local readyAt = btn._cdReadyAt
+  local duration = btn._cdDuration
+  if not readyAt or not duration or duration <= 0 then
+    hideSweep(btn)
+    return
+  end
+  local left = readyAt - (now or GetTime())
+  if left <= 0.05 then
+    hideSweep(btn)
+    return
+  end
+  if not btn.sweep then
+    local shade = btn:CreateTexture(nil, "OVERLAY")
+    shade:SetColorTexture(0, 0, 0, 0.62)
+    shade:SetDrawLayer("OVERLAY", 2)
+    btn.sweep = shade
+    if chromeStyle(btn._chromeKind).skin == "blizzard" then
+      setBlizzardMask(btn, shade)
+    end
+  end
+  local anchor = btn.tex or btn
+  local height = anchor.GetHeight and anchor:GetHeight() or 0
+  if not height or height < 1 then height = btn._iconSize or 36 end
+  local frac = left / duration
+  if frac > 1 then frac = 1 end
+  btn.sweep:ClearAllPoints()
+  btn.sweep:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, 0)
+  btn.sweep:SetPoint("TOPRIGHT", anchor, "TOPRIGHT", 0, 0)
+  btn.sweep:SetHeight(math.max(1, height * frac))
+  btn.sweep:Show()
+end
+
+applyCdAnim = function(btn)
+  if not btn or not btn.cd then return end
+  local swipe = cdAnim(btn) == "swipe"
+  if btn.cd.SetDrawSwipe then
+    pcall(btn.cd.SetDrawSwipe, btn.cd, swipe)
+  end
+  if swipe then
+    hideSweep(btn)
+  else
+    updateSweep(btn, GetTime())
   end
 end
 
@@ -171,7 +730,9 @@ local function clearSwipe(btn)
     if btn.cd.Clear then btn.cd:Clear() else btn.cd:SetCooldown(0, 0) end
     btn._cdKey = nil
     btn._cdReadyAt = nil
+    btn._cdDuration = nil
   end
+  hideSweep(btn)
 end
 
 -- Only call SetCooldown when the end time changes; re-calling with GetTime() every tick resets the swipe.
@@ -184,12 +745,25 @@ local function setSwipe(btn, key, readyAt, now)
     return
   end
   if btn._cdKey == key and btn._cdReadyAt and math.abs(btn._cdReadyAt - readyAt) < 0.05 then
+    updateSweep(btn, now)
     return
   end
   local left = readyAt - now
+  applyCdAnim(btn)
   btn.cd:SetCooldown(now, left)
   btn._cdKey = key
   btn._cdReadyAt = readyAt
+  btn._cdDuration = left
+  updateSweep(btn, now)
+end
+
+local function updateActiveSweeps(now)
+  for i = 1, #chromeButtons do
+    local btn = chromeButtons[i]
+    if btn._cdReadyAt and btn:IsShown() then
+      updateSweep(btn, now)
+    end
+  end
 end
 
 local function clearWashes(btn)
@@ -742,7 +1316,7 @@ local function placeTrackBorder(button, amount)
     local function place(bar, width, height)
       bar:ClearAllPoints()
       if bar:GetParent() ~= UIParent then bar:SetParent(UIParent) end
-      bar:SetFrameStrata("HIGH")
+      bar:SetFrameStrata("MEDIUM")
       -- Center on the button frame. Anchoring to the icon texture, or to a
       -- status-bar fill, left the highlight with no size on this client.
       bar:SetPoint("CENTER", button, "CENTER", 0, 0)
@@ -835,7 +1409,7 @@ local function placeEdgeBorder(store, used, button, which)
     local frame = mark.frame
     frame:ClearAllPoints()
     if frame:GetParent() ~= UIParent then frame:SetParent(UIParent) end
-    frame:SetFrameStrata("HIGH")
+    frame:SetFrameStrata("MEDIUM")
     -- Next sits under press when both would claim the same button.
     frame:SetFrameLevel(which == "press" and 10 or 5)
     frame:SetPoint("CENTER", button, "CENTER", 0, 0)
@@ -987,6 +1561,8 @@ local function buildTrackReminder(anchor)
     cell.tex:SetAllPoints()
     cell.tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     cell.tex:SetTexture(iconTexture(key))
+    cell._iconSize = TRACK_SIZE
+    prepareChrome(cell, "hud")
     cell.hotkey = cell:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
     cell.hotkey:SetPoint("TOPRIGHT", cell, "TOPRIGHT", -2, -2)
     cell.hotkey:SetJustifyH("RIGHT")
@@ -1121,7 +1697,7 @@ local function placeSecretClip(button, ids, typeId)
     local frame = mark.frame
     frame:ClearAllPoints()
     if frame:GetParent() ~= UIParent then frame:SetParent(UIParent) end
-    frame:SetFrameStrata("HIGH")
+    frame:SetFrameStrata("MEDIUM")
     frame:SetPoint("CENTER", button, "CENTER", 0, 0)
     frame:SetSize(w, h)
     mark.ruler:ClearAllPoints()
@@ -1221,12 +1797,14 @@ local function updateTracking(spec)
     local visible = known and not (active and active[typeId])
     cell:SetAlpha(visible and 1 or 0)
     local text = visible and Keybinds and Keybinds.Get and Keybinds.Get(cell.key)
-    if text and text ~= "" then
+    if chromeStyle("hud").showHotkey and text and text ~= "" then
       cell.hotkey:SetText(text)
       cell.hotkey:Show()
     else
+      cell.hotkey:SetText("")
       cell.hotkey:Hide()
     end
+    placeHotkey(cell)
   end
   if snap.restricted then
     trackRuler._plain = nil
@@ -1312,6 +1890,7 @@ local function updateNextAction(key, ready, readyAt, now, outOfRange, expiring, 
   end
   nextFrame:Show()
   setIcon(nextBtn, key, ready, readyAt, now, outOfRange, expiring, expiresIn, state)
+  pcall(applyIconChrome, nextBtn)
   if nextLabel then
     local text = label or (Data.SPELL_NAMES and Data.SPELL_NAMES[key])
     if text and text ~= "" then
@@ -1363,6 +1942,7 @@ local function setCooldownIcon(btn, info, now)
     btn.queuedWash = btn:CreateTexture(nil, "OVERLAY")
     btn.queuedWash:SetAllPoints()
     btn.queuedWash:SetColorTexture(0.2, 0.9, 0.3, 0.45)
+    applyIconChrome(btn)
   end
   btn.queuedWash:Hide()
   local oom = spellIsOom(info.key)
@@ -1404,8 +1984,318 @@ end
 
 local function shouldShow()
   if not ns.isHunter then return false end
+  if previewEnabled() then return true end
   local s = State.Get()
   return s.inCombat or s.hasHostileTarget
+end
+
+local previewEpoch
+
+local function previewTimings()
+  local s = State.Get and State.Get() or nil
+  local t = s and s.timings
+  if t and t.gcd then return t end
+  return Data.DEFAULTS
+end
+
+local function previewPlan()
+  local s = State.Get and State.Get() or nil
+  if s and s.melee then return "melee" end
+  if s and s.spec == "mm" then return "mm" end
+  return "bm"
+end
+
+local function previewCooldown(key, plan, t)
+  if key == "arcane" then
+    if plan == "mm" then return t.arcane_cd or 6 end
+    return t.shared_cd or 6
+  end
+  if key == "hawk" then return t.shared_cd or 6 end
+  if key == "aimed" then return t.aimed_cd or 6 end
+  if key == "multi" then return t.multi_cd or 10 end
+  if key == "sniper" then return t.sniper_cd or 15 end
+  if key == "mongoose" then return t.mongoose_cd or 5 end
+  if key == "strider_kick" then return t.strider_kick_cd or 10 end
+  if key == "immolation_trap" then return t.immolation_trap_cd or 30 end
+  if key == "raptor" then return t.raptor_cd or 6 end
+  if key == "rapid_fire" then return t.rapid_fire_cd or 300 end
+  if key == "elunes_light" then return t.elunes_light_cd or 180 end
+  return 0
+end
+
+local function previewCast(key, t, rapidUntil, at)
+  local base
+  if key == "aimed" then base = t.aimed_cast or 2 end
+  if key == "sniper" then base = t.sniper_cast or 4 end
+  if not base then return nil end
+  if rapidUntil and rapidUntil > at then
+    base = base / (1 + (t.rapid_fire_haste or 0.4))
+  end
+  return base
+end
+
+-- Replay the preview from its start so every tick sees the same ready times.
+local function previewSnapshot(now)
+  if not previewEpoch then previewEpoch = now end
+  if now < previewEpoch then previewEpoch = now end
+  local t = previewTimings()
+  local plan = previewPlan()
+  local gcd = t.gcd or 1.5
+  local refresh = t.sting_refresh or 2
+  local stingDur = t.sting_duration or 15
+  local hawkLife = t.hawk_lifetime or 18
+  local hawkMargin = t.hawk_margin or 1
+  local hawkRefresh = t.hawk_refresh or 6
+
+  local gcdUntil = previewEpoch
+  local castUntil = previewEpoch
+  local castingKey = nil
+  local cdReady = {}
+  local markUp = false
+  local stingUntil = 0
+  local hawkUntil = 0
+  local inMelee = false
+  local rapidUntil = 0
+  local rapidReady = previewEpoch
+  local rapidUsed = false
+  local eluneReady = previewEpoch
+  local eluneUsed = false
+  local raptorReady = previewEpoch
+  local raptorQueuedUntil = 0
+
+  local function cdAt(key, at)
+    return cdReady[key] or at
+  end
+
+  local function stingLeft(at)
+    return stingUntil - at
+  end
+
+  local function pick(at, ignoreGcd)
+    local free = ignoreGcd and at or math.max(at, gcdUntil, castUntil)
+    if not ignoreGcd and free > at + 0.05 then return nil end
+    if not markUp then return "mark" end
+    local stingGone = stingUntil <= at + 0.05
+    if plan == "melee" then
+      if not inMelee then
+        if stingGone and cdAt("sting", at) <= at + 0.05 then return "sting" end
+        if cdAt("arcane", at) <= at + 0.05 then return "arcane" end
+        if cdAt("multi", at) <= at + 0.05 then return "multi" end
+        return "walk_in"
+      end
+      if stingGone then return "back_out" end
+      if cdAt("immolation_trap", at) <= at + 0.05 then return "immolation_trap" end
+      if cdAt("mongoose", at) <= at + 0.05 then return "mongoose" end
+      if cdAt("strider_kick", at) <= at + 0.05 then return "strider_kick" end
+      if hawkUntil <= at + hawkMargin and cdAt("hawk", at) <= at + 0.05 then return "hawk" end
+      return "wing_clip"
+    end
+    if stingGone then return "sting" end
+    if plan == "bm" then
+      if hawkUntil <= at + hawkMargin and cdAt("hawk", at) <= at + 0.05 then return "hawk" end
+      if cdAt("arcane", at) <= at + 0.05 then return "arcane" end
+    else
+      if cdAt("arcane", at) <= at + 0.05 then return "arcane" end
+    end
+    if cdAt("aimed", at) <= at + 0.05 then return "aimed" end
+    if plan == "mm" and cdAt("sniper", at) <= at + 0.05 then return "sniper" end
+    return nil
+  end
+
+  local function press(key, at)
+    local cast = previewCast(key, t, rapidUntil, at)
+    if cast then
+      castingKey = key
+      castUntil = at + cast
+      gcdUntil = at + gcd
+    else
+      castingKey = nil
+      castUntil = at
+      gcdUntil = at + gcd
+    end
+    local cd = previewCooldown(key, plan, t)
+    if key == "aimed" or key == "multi" then
+      cdReady.aimed = at + (t.aimed_cd or 6)
+      cdReady.multi = at + (t.multi_cd or 10)
+    elseif key == "arcane" or (key == "hawk" and plan == "bm") then
+      local shared = previewCooldown(key, plan, t)
+      cdReady.arcane = at + shared
+      if plan == "bm" then cdReady.hawk = at + shared end
+    elseif cd > 0 then
+      cdReady[key] = at + cd
+    end
+    if key == "mark" then markUp = true end
+    if key == "sting" then stingUntil = at + stingDur end
+    if key == "hawk" then hawkUntil = at + hawkLife end
+    if key == "walk_in" then inMelee = true end
+    if key == "back_out" then inMelee = false end
+  end
+
+  local guard = 0
+  while guard < 600 do
+    guard = guard + 1
+    local at = math.max(gcdUntil, castUntil)
+    if at > now + 0.001 then break end
+    if not rapidUsed and at >= previewEpoch + 4 then
+      rapidUsed = true
+      rapidUntil = at + (t.rapid_fire_duration or 15)
+      rapidReady = at + previewCooldown("rapid_fire", plan, t)
+    end
+    if not eluneUsed and at >= previewEpoch + 9 then
+      eluneUsed = true
+      eluneReady = at + previewCooldown("elunes_light", plan, t)
+    end
+    if plan == "melee" and raptorReady <= at then
+      raptorQueuedUntil = at + 0.8
+      raptorReady = at + previewCooldown("raptor", plan, t)
+    end
+    local key = pick(at, false)
+    if key then
+      press(key, at)
+    else
+      local wake = now + 1
+      local function consider(when)
+        if when and when > at + 0.001 and when < wake then wake = when end
+      end
+      consider(cdReady.arcane)
+      consider(cdReady.aimed)
+      consider(cdReady.sniper)
+      consider(cdReady.hawk)
+      consider(cdReady.multi)
+      consider(cdReady.mongoose)
+      consider(cdReady.strider_kick)
+      consider(cdReady.immolation_trap)
+      if stingUntil > at then consider(stingUntil) end
+      if hawkUntil > at then consider(hawkUntil - hawkMargin) end
+      if wake > now then break end
+      gcdUntil = wake
+      castUntil = math.min(castUntil, wake)
+    end
+  end
+
+  local freeAt = math.max(gcdUntil, castUntil)
+  local evalAt = now
+  if castingKey and castUntil > now then
+    evalAt = castUntil
+  end
+  local key = pick(evalAt, castingKey ~= nil and castUntil > now)
+  if not key then
+    -- Nothing is ready: show the soonest shot, including its cooldown sweep.
+    local best, bestAt = nil, nil
+    local order
+    if plan == "melee" then
+      order = inMelee and { "immolation_trap", "mongoose", "strider_kick", "hawk", "wing_clip" }
+        or { "sting", "arcane", "multi", "walk_in" }
+    elseif plan == "mm" then
+      order = { "sting", "arcane", "aimed", "sniper" }
+    else
+      order = { "sting", "hawk", "arcane", "aimed" }
+    end
+    for i = 1, #order do
+      local cand = order[i]
+      local when = math.max(freeAt, cdAt(cand, evalAt))
+      if cand == "sting" and stingUntil > evalAt then when = math.max(when, stingUntil) end
+      if cand == "hawk" and hawkUntil > evalAt + hawkMargin then
+        when = math.max(when, hawkUntil - hawkMargin)
+      end
+      if not bestAt or when < bestAt - 0.001 then
+        best, bestAt = cand, when
+      end
+    end
+    key = best
+  end
+
+  local readyAt = math.max(freeAt, cdAt(key, now))
+  if key == "aimed" or key == "multi" then
+    readyAt = math.max(freeAt, cdAt("aimed", now), cdAt("multi", now))
+  end
+  local expiring = false
+  local expiresIn = nil
+  local left = stingLeft(now)
+  if key == "sting" and left > 0 and left <= refresh then
+    expiring = true
+    expiresIn = left
+    readyAt = now
+  elseif plan == "bm" or plan == "melee" then
+    local hawkLeft = hawkUntil - now
+    if key == "hawk" and hawkLeft > hawkMargin and hawkLeft <= hawkRefresh then
+      expiring = true
+      expiresIn = hawkLeft
+      readyAt = now
+    end
+  end
+  local ready = (not expiring) and readyAt <= now + 0.05 and not (castingKey and castUntil > now)
+  if castingKey and castUntil > now and readyAt <= castUntil + 0.05 and not expiring then
+    ready = true
+    readyAt = now
+  end
+
+  local queue = {}
+  local qGcd, qCast = gcdUntil, castUntil
+  local qCd, qMark, qSting, qHawk, qMelee = {}, markUp, stingUntil, hawkUntil, inMelee
+  for k, v in pairs(cdReady) do qCd[k] = v end
+  for _ = 1, 2 do
+    local at = math.max(qGcd, qCast, now)
+    -- Use the same priority, advanced by the presses already chosen.
+    local saved = { gcdUntil, castUntil, cdReady, markUp, stingUntil, hawkUntil, inMelee }
+    gcdUntil, castUntil, cdReady = qGcd, qCast, qCd
+    markUp, stingUntil, hawkUntil, inMelee = qMark, qSting, qHawk, qMelee
+    local nextKey = pick(at, false) or pick(math.max(at, cdAt("aimed", at), cdAt("arcane", at)), true)
+    if nextKey then
+      queue[#queue + 1] = nextKey
+      press(nextKey, at)
+    end
+    qGcd, qCast, qCd = gcdUntil, castUntil, cdReady
+    qMark, qSting, qHawk, qMelee = markUp, stingUntil, hawkUntil, inMelee
+    gcdUntil, castUntil, cdReady = saved[1], saved[2], saved[3]
+    markUp, stingUntil, hawkUntil, inMelee = saved[4], saved[5], saved[6], saved[7]
+  end
+
+  local cds = {}
+  if plan == "melee" then
+    cds[#cds + 1] = {
+      key = "raptor",
+      ready = raptorReady <= now + 0.05,
+      queued = raptorQueuedUntil > now,
+      readyAt = raptorReady,
+    }
+  end
+  cds[#cds + 1] = { key = "rapid_fire", ready = rapidReady <= now + 0.05, readyAt = rapidReady }
+  cds[#cds + 1] = { key = "elunes_light", ready = eluneReady <= now + 0.05, readyAt = eluneReady }
+
+  return {
+    main = key or "aimed",
+    ready = ready and true or false,
+    readyAt = readyAt,
+    expiring = expiring,
+    expiresIn = expiresIn,
+    queue = queue,
+    cds = cds,
+    label = MOVE_LABEL[key],
+  }
+end
+
+local function previewPlaceholders(now)
+  local beat = previewSnapshot(now)
+  setIcon(mainBtn, beat.main, beat.ready, beat.readyAt, now, false, beat.expiring, beat.expiresIn, nil)
+  for i = 1, 2 do
+    setQueueIcon(queueBtns[i], beat.queue[i], false, false, nil, nil, now)
+  end
+  if prepullText then
+    prepullText:SetText(beat.label or "PREVIEW")
+    prepullText:Show()
+  end
+  local cds = beat.cds or {}
+  if #cds ~= cdShown then
+    layoutCooldownRow(#cds)
+    cdShown = #cds
+  end
+  for i = 1, #cdBtns do
+    setCooldownIcon(cdBtns[i], cds[i], now)
+  end
+  updateNextAction(beat.main, beat.ready, beat.readyAt, now, false, beat.expiring, beat.expiresIn, nil, beat.label or "Preview")
+  if rangeText then rangeText:Hide() end
+  if stingOffText then stingOffText:Hide() end
 end
 
 local function auraNameOrIdMatches(aura, nameKey, idSet)
@@ -1480,10 +2370,26 @@ function HUD.Refresh()
     updateTrackBorders(nil)
     return
   end
-  root:Show()
+  if hudEnabled() then
+    root:Show()
+  else
+    root:Hide()
+  end
 
   local now = GetTime()
   local s = State.Get()
+  if previewEnabled() and not s.inCombat and not s.hasHostileTarget then
+    pressKey = nil
+    nextKey = nil
+    updateTrackBorders(nil)
+    if hudEnabled() then
+      previewPlaceholders(now)
+    else
+      local beat = previewSnapshot(now)
+      updateNextAction(beat.main, beat.ready, beat.readyAt, now, false, beat.expiring, beat.expiresIn, nil, beat.label or "Preview")
+    end
+    return
+  end
   local sug, queue, cds = State.Evaluate(now)
   local Priority = ns.Priority
 
@@ -1578,9 +2484,14 @@ function HUD.SetLocked(lock)
 end
 
 function HUD.SetScale(scale)
-  scale = math.max(0.5, math.min(2.0, scale))
+  scale = clampScale(scale)
   db().scale = scale
   if root then root:SetScale(scale) end
+end
+
+function HUD.SetNextScale(scale)
+  scale = clampScale(scale)
+  db().nextScale = scale
   if nextFrame then nextFrame:SetScale(scale) end
 end
 
@@ -1589,12 +2500,111 @@ function HUD.SetShowNextIcon(on)
   HUD.Refresh()
 end
 
+function HUD.SetShowHud(on)
+  db().showHud = on and true or false
+  HUD.Refresh()
+end
+
+function HUD.HudShown()
+  return hudEnabled()
+end
+
+function HUD.SetPreview(on)
+  db().preview = on and true or false
+  previewEpoch = nil
+  HUD.Refresh()
+end
+
+function HUD.PreviewEnabled()
+  return previewEnabled()
+end
+
+function HUD.GetIconChrome(kind, field)
+  local hud = db()
+  local prefix = kind == "next" and "next" or "hud"
+  if field == "border" then
+    return normalizeBorderStyle(hud[prefix .. "BorderStyle"]) ~= "none"
+  end
+  if field == "style" then
+    return normalizeBorderStyle(hud[prefix .. "BorderStyle"])
+  end
+  if field == "skin" then
+    return pick(hud[prefix .. "Skin"], SKINS, "flat")
+  end
+  if field == "barBorder" then
+    return pick(hud[prefix .. "BarBorder"], BAR_BORDERS, "none")
+  end
+  if field == "font" then
+    return pick(hud[prefix .. "Font"], FONTS, "game")
+  end
+  if field == "fontSize" then
+    return clampFontSize(hud[prefix .. "FontSize"], defaultFontSize(kind))
+  end
+  if field == "outline" then
+    return pick(hud[prefix .. "Outline"], OUTLINES, "game")
+  end
+  if field == "hotkey" then
+    return hud[prefix .. "Hotkey"] ~= false
+  end
+  if field == "hotkeyPos" then
+    local pos = hud[prefix .. "HotkeyPos"]
+    if type(pos) == "string" and HOTKEY_POS[pos] then return pos end
+    return "topright"
+  end
+  if field == "cdAnim" then
+    if hud[prefix .. "CdAnim"] == "sweep" then return "sweep" end
+    return "swipe"
+  end
+  if field == "size" then
+    return clampBorderSize(hud[prefix .. "BorderSize"])
+  end
+  if field == "color" then
+    return copyColor(hud[prefix .. "BorderColor"], DEFAULT_ICON_BORDER)
+  end
+  return nil
+end
+
+function HUD.SetIconChrome(kind, field, value)
+  local hud = db()
+  local prefix = kind == "next" and "next" or "hud"
+  if field == "border" then
+    hud[prefix .. "Border"] = value and true or false
+    hud[prefix .. "BorderStyle"] = value and "pixel" or "none"
+  elseif field == "style" then
+    local style = normalizeBorderStyle(value)
+    hud[prefix .. "BorderStyle"] = style
+    hud[prefix .. "Border"] = style ~= "none"
+  elseif field == "skin" then
+    hud[prefix .. "Skin"] = pick(value, SKINS, "flat")
+  elseif field == "barBorder" then
+    hud[prefix .. "BarBorder"] = pick(value, BAR_BORDERS, "none")
+  elseif field == "font" then
+    hud[prefix .. "Font"] = pick(value, FONTS, "game")
+  elseif field == "fontSize" then
+    hud[prefix .. "FontSize"] = clampFontSize(value, defaultFontSize(kind))
+  elseif field == "outline" then
+    hud[prefix .. "Outline"] = pick(value, OUTLINES, "game")
+  elseif field == "hotkey" then
+    hud[prefix .. "Hotkey"] = value and true or false
+  elseif field == "hotkeyPos" then
+    hud[prefix .. "HotkeyPos"] = (type(value) == "string" and HOTKEY_POS[value]) and value or "topright"
+  elseif field == "cdAnim" then
+    hud[prefix .. "CdAnim"] = value == "sweep" and "sweep" or "swipe"
+  elseif field == "size" then
+    hud[prefix .. "BorderSize"] = clampBorderSize(value)
+  elseif field == "color" and type(value) == "table" then
+    hud[prefix .. "BorderColor"] = copyColor(value, DEFAULT_ICON_BORDER)
+  end
+  HUD.ApplyChrome()
+end
+
 function HUD.Reset()
   local d = db()
   d.point, d.relativePoint, d.x, d.y = "CENTER", "CENTER", 0, -180
   d.nextPoint, d.nextRelativePoint = "CENTER", "CENTER"
   d.nextX, d.nextY = NEXT_DEFAULT_X, NEXT_DEFAULT_Y
   d.scale = 1
+  d.nextScale = 1
   d.locked = true
   if root then
     root:ClearAllPoints()
@@ -1621,6 +2631,7 @@ function HUD.Init()
   root:SetMovable(true)
   root:EnableMouse(unlocked)
   root:SetClampedToScreen(true)
+  root:SetFrameStrata("MEDIUM")
   root:RegisterForDrag("LeftButton")
   root:SetScript("OnDragStart", function(self)
     if unlocked then self:StartMoving() end
@@ -1674,12 +2685,13 @@ function HUD.Init()
   rangeText:Hide()
 
   nextFrame = CreateFrame("Frame", "RotatorNextAction", UIParent)
-  nextFrame:SetSize(NEXT_SIZE, NEXT_SIZE + 18)
+  nextFrame:SetSize(NEXT_SIZE + 36, NEXT_SIZE + 54)
+  nextFrame:SetClipsChildren(false)
   nextFrame:SetPoint(d.nextPoint, UIParent, d.nextRelativePoint, d.nextX, d.nextY)
-  nextFrame:SetScale(d.scale or 1)
+  nextFrame:SetScale(clampScale(d.nextScale))
   nextFrame:SetMovable(true)
   nextFrame:SetClampedToScreen(true)
-  nextFrame:SetFrameStrata("HIGH")
+  nextFrame:SetFrameStrata("MEDIUM")
   nextFrame:RegisterForDrag("LeftButton")
   nextFrame:SetScript("OnDragStart", function(self)
     if unlocked then self:StartMoving() end
@@ -1690,8 +2702,9 @@ function HUD.Init()
     local hud = db()
     hud.nextPoint, hud.nextRelativePoint, hud.nextX, hud.nextY = point, rel, x, y
   end)
-  nextBtn = makeIcon(nextFrame, NEXT_SIZE)
-  nextBtn:SetPoint("TOP", nextFrame, "TOP", 0, 0)
+  nextBtn = makeIcon(nextFrame, NEXT_SIZE, "next")
+  nextBtn:SetClipsChildren(false)
+  nextBtn:SetPoint("TOP", nextFrame, "TOP", 0, -18)
   if nextBtn.hotkey and nextBtn.hotkey.SetFontObject then
     pcall(nextBtn.hotkey.SetFontObject, nextBtn.hotkey, "NumberFontNormal")
   end
@@ -1702,9 +2715,11 @@ function HUD.Init()
   nextFrame:Hide()
   applyNextActionMouse()
 
-  local ticker = CreateFrame("Frame", nil, root)
+  -- UIParent keeps the preview ticking when the plan HUD is hidden.
+  local ticker = CreateFrame("Frame", nil, UIParent)
   local elapsed = 0
   ticker:SetScript("OnUpdate", function(_, dt)
+    updateActiveSweeps(GetTime())
     elapsed = elapsed + dt
     if elapsed >= 0.1 then
       elapsed = 0
@@ -1715,6 +2730,7 @@ function HUD.Init()
   end)
 
   HUD.SetLocked(d.locked ~= false)
+  HUD.ApplyChrome()
   root:Hide()
   HUD.Refresh()
 end
