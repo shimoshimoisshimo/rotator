@@ -678,7 +678,7 @@ do
   assert_eq(q[1].key ~= S.HAWK and q[2].key ~= S.HAWK, true, "mm plan has no hawk")
 end
 
--- 25) Aimed waits when Arcane will be ready during the cast
+-- 25) Aimed starts as soon as it is ready, even if Arcane comes back mid-cast
 do
   local state = marksman()
   Priority.applyCast(state, S.MARK, 0, 0)
@@ -692,12 +692,13 @@ do
   local sug = Priority.evaluate(state, 0)
   assert_eq(sug.key, S.AIMED, "mm aimed while arcane cd outlasts the cast")
   sug = Priority.evaluate(state, 4.5) -- arcane at 6, aimed would finish at 6.5
-  assert_eq(sug.key, S.ARCANE, "mm waits for arcane instead of clipping it with aimed")
-  assert_eq(sug.ready, false, "arcane still on cooldown")
+  assert_eq(sug.key, S.AIMED, "mm aimed does not wait for a later arcane")
+  assert_eq(sug.ready, true, "aimed is press-now while arcane is still cooling")
 end
 
--- 26) Sniper only when the cast finishes before Arcane and Aimed are available.
--- Rapid Fire's shorter cast can open a window the 4s cast would miss.
+-- 26) Sniper starts as soon as it is ready when Mark, Sting, Arcane, and Aimed
+-- cannot be pressed now. A higher shot that comes back during the cast does not
+-- hold it.
 do
   local state = marksman()
   Priority.applyCast(state, S.MARK, 0, 0)
@@ -708,20 +709,14 @@ do
   state.castingKey = nil
   state.lastCast[S.ARCANE] = 0 -- ready at 6
   state.lastCast[S.AIMED] = 0 -- ready at 6
-  local sug = Priority.evaluate(state, 0) -- 4s cast finishes at 4, before 6
-  assert_eq(sug.key, S.SNIPER, "sniper fits before arcane and aimed")
+  local sug = Priority.evaluate(state, 0)
+  assert_eq(sug.key, S.SNIPER, "sniper starts while arcane and aimed cool")
   local q = Priority.queue(state, 0, 2)
   assert_eq(q[1] and q[1].key, S.SNIPER, "plan starts with sniper")
   assert_eq(q[2] and q[2].key, S.ARCANE, "arcane follows the sniper cast")
   sug = Priority.evaluate(state, 2.5) -- finishes at 6.5, after arcane at 6
-  assert_eq(sug.key, S.ARCANE, "sniper waits when arcane is up before the cast ends")
-  state.rapidFireUntil = 100 -- 4/1.4s cast finishes at ~5.36, still before 6
-  sug = Priority.evaluate(state, 2.5)
-  assert_eq(sug.key, S.SNIPER, "rapid fire lets sniper finish before arcane")
-  state.rapidFireUntil = 3.5 -- only 1s of haste, then the rest of the 4s cast
-  sug = Priority.evaluate(state, 2.5)
-  assert_eq(sug.key, S.ARCANE, "rapid fire that drops mid-cast does not clear arcane")
-  state.rapidFireUntil = 0
+  assert_eq(sug.key, S.SNIPER, "sniper does not wait for arcane to come back")
+  assert_eq(sug.ready, true, "sniper is press-now while arcane is still cooling")
   sug = Priority.evaluate(state, 6)
   assert_eq(sug.key, S.ARCANE, "arcane beats sniper when arcane is ready")
   state.lastCast[S.AIMED] = nil
@@ -733,7 +728,7 @@ do
   assert_eq(sug.key, S.ARCANE, "mm without sniper waits on arcane")
 end
 
--- 27) A 4s Sniper is not started over a Serpent Sting that would fall off
+-- 27) Sniper starts while Sting is still ticking; a dropped Sting comes first
 do
   local state = marksman()
   Priority.applyCast(state, S.MARK, 0, 0)
@@ -745,8 +740,12 @@ do
   state.lastCast[S.ARCANE] = 10
   state.lastCast[S.AIMED] = 10
   local sug = Priority.evaluate(state, 10)
-  assert_eq(sug.key, S.STING, "mm sting comes before a sniper that would drop it")
-  assert_eq(sug.key ~= S.SNIPER, true, "mm sniper skipped across sting")
+  assert_eq(sug.key, S.SNIPER, "mm sniper starts while sting is still up")
+  assert_eq(sug.ready, true, "mm sniper is press-now while sting ticks")
+  state.debuffs.boss.sting = nil
+  sug = Priority.evaluate(state, 10)
+  assert_eq(sug.key, S.STING, "mm sting beats sniper once the dot is down")
+  assert_eq(sug.ready, true, "mm sting is press-now when missing")
 end
 
 -- 28) The cooldown row is only Rapid Fire and Elune's Light
@@ -938,7 +937,7 @@ do
   assert_eq(sug.key, S.STING, "rapid fire that ends before the cast does not shorten aimed")
 end
 
--- Marksmanship: a 4s sniper that would miss sting fits once Rapid Fire is up.
+-- Marksmanship: Sniper starts while Sting is still outside the refresh window.
 do
   local state = marksman()
   Priority.applyCast(state, S.MARK, 0, 0)
@@ -951,10 +950,7 @@ do
   state.lastCast[S.AIMED] = 10
   state.lastCast[S.SNIPER] = nil
   local sug = Priority.evaluate(state, 11)
-  assert_eq(sug.key, S.STING, "sniper waits when the full cast misses sting")
-  state.rapidFireUntil = 30
-  sug = Priority.evaluate(state, 11)
-  assert_eq(sug.key, S.SNIPER, "rapid fire lets sniper finish before sting")
+  assert_eq(sug.key, S.SNIPER, "sniper starts while sting is still ticking")
 end
 
 -- Serpent Sting tracking toggle -----------------------------------------

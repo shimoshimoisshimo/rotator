@@ -128,13 +128,15 @@ Melee range comes from the client's range check for Raptor Strike (then Wing Cli
 
 ### Marksmanship
 
+In-combat order from the wowsims Forever Turret rotation. Cooldowns and pre-pull stay with the player.
+
 1. Hunter's Mark, if it is not on the current target.
 2. Serpent Sting — keep it up, but don't clip it.
 3. Arcane Shot on cooldown.
 4. Aimed Shot.
-5. Sniper Shot, when the cast finishes before Arcane Shot and Aimed Shot are available. Rapid Fire's shorter cast counts.
+5. Sniper Shot, as soon as it is ready when nothing above can be pressed now.
 
-Aimed Shot also waits if Arcane Shot would be ready before the cast ends. Aimed Shot and Multi-Shot share a cooldown, so either press locks both. Multi-Shot is not in this list.
+A ready shot is not held back because a higher one comes off cooldown during the cast. Aimed Shot and Multi-Shot share a cooldown, so either press locks both. Multi-Shot is not in this list.
 
 **Range / dead zone:** Forever uses the vanilla hunter rule. Arcane Shot, Aimed Shot, and Serpent Sting need 8–35 yd (Auto Shot window). Sniper Shot reaches 45 yd. After Sniper Shot lands, the next 3 shots also reach 45 yd for 10 seconds. A boosted shot is left out if that buff would expire before it goes off. Hunter's Mark, Summon Hawk, and Aspects have no minimum range — only a max. In the dead zone or melee, Rotator prefers Hawk/Mark over deadzone shots. `/rotator range` prints what the client reports.
 
