@@ -913,36 +913,9 @@ local function shotDeadline(state, key, now)
   return readyAt(state, key, now)
 end
 
--- A lower shot is skipped when a higher one is due before this cast would finish.
--- Sniper Shot is only started when that finish is before Arcane and Aimed are
--- available. Rapid Fire shortens the cast, so a window that misses at 4s can fit.
-local MM_ABOVE = {
-  [SPELLS.ARCANE] = { SPELLS.MARK, SPELLS.STING },
-  [SPELLS.AIMED] = { SPELLS.MARK, SPELLS.STING, SPELLS.ARCANE },
-  [SPELLS.SNIPER] = { SPELLS.MARK, SPELLS.STING, SPELLS.ARCANE, SPELLS.AIMED },
-}
-
-local function mmDeadline(state, key, now)
-  if key == SPELLS.MARK then return markDeadline(state, now) end
-  if key == SPELLS.STING then return stingDeadline(state, now) end
-  return shotDeadline(state, key, now)
-end
-
-local function mmBlocked(state, key, now)
-  local finish = finishTime(state, key, now)
-  local above = MM_ABOVE[key]
-  if not above then return false end
-  for i = 1, #above do
-    local higher = above[i]
-    if missesDeadline(mmDeadline(state, higher, now), finish) then
-      return true
-    end
-  end
-  return false
-end
-
---- Marksmanship: Mark, Sting, Arcane, Aimed, then Sniper when its cast
--- finishes before Arcane and Aimed are available.
+--- Marksmanship, matching the wowsims Turret in-combat order:
+-- Mark, Sting, Arcane, Aimed, then Sniper as soon as it is ready when nothing
+-- above can be pressed now. Upcoming cooldowns do not hold a ready shot.
 local function evaluateMarksmanAt(state, now)
   local candidates = {}
   local canDebuff = state.hasHostileTarget ~= false and state.targetGUID ~= nil
@@ -988,13 +961,13 @@ local function evaluateMarksmanAt(state, now)
     end
   end
 
-  if state.hasArcane ~= false and not mmBlocked(state, SPELLS.ARCANE, now) then
+  if state.hasArcane ~= false then
     add(SPELLS.ARCANE)
   end
-  if state.hasAimed ~= false and not mmBlocked(state, SPELLS.AIMED, now) then
+  if state.hasAimed ~= false then
     add(SPELLS.AIMED)
   end
-  if state.hasSniper == true and not mmBlocked(state, SPELLS.SNIPER, now) then
+  if state.hasSniper == true then
     add(SPELLS.SNIPER)
   end
 
