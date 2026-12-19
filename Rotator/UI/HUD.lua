@@ -10,12 +10,15 @@ local root, mainBtn, queueBtns, cdBtns, rangeText, prepullText, stingOffText
 local trackBox, trackRuler, trackCells
 local nextFrame, nextBtn, nextLabel
 local unlocked = false
+local trackUnlocked = false
 local cdShown = -1
 local CD_SIZE = 32
 local CD_GAP = 8
 local NEXT_SIZE = 88
 local NEXT_DEFAULT_X = 0
 local NEXT_DEFAULT_Y = 80
+local TRACK_DEFAULT_X = -120
+local TRACK_DEFAULT_Y = -180
 
 local RANGE_LABEL = {
   dead = "DEADZONE",
@@ -26,6 +29,7 @@ local RANGE_LABEL = {
 local DEFAULT_PRESS_COLOR = { r = 0.25, g = 1, b = 0.4, a = 1 }
 local DEFAULT_NEXT_COLOR = { r = 0.95, g = 0.7, b = 0.15, a = 1 }
 local DEFAULT_ICON_BORDER = { r = 1, g = 1, b = 1, a = 1 }
+local DEFAULT_CD_COLOR = { r = 1, g = 0.95, b = 0.75, a = 1 }
 local chromeButtons = {}
 local migrateFontSize
 
@@ -62,6 +66,14 @@ local function db()
   if hud.showNextIcon == nil then
     hud.showNextIcon = false
   end
+  if hud.nextCdNumber == nil then
+    hud.nextCdNumber = true
+  end
+  if type(hud.nextCdFont) ~= "string" then hud.nextCdFont = "game" end
+  if type(hud.nextCdOutline) ~= "string" then hud.nextCdOutline = "thick" end
+  if type(hud.nextCdColor) ~= "table" then
+    hud.nextCdColor = copyColor(nil, DEFAULT_CD_COLOR)
+  end
   if hud.showHud == nil then
     hud.showHud = true
   end
@@ -73,6 +85,20 @@ local function db()
     -- Keep the size people already have until they pick a next-icon scale.
     hud.nextScale = type(hud.scale) == "number" and hud.scale or 1
   end
+  if type(hud.trackPoint) ~= "string" then hud.trackPoint = "CENTER" end
+  if type(hud.trackRelativePoint) ~= "string" then hud.trackRelativePoint = "CENTER" end
+  if type(hud.trackX) ~= "number" then hud.trackX = TRACK_DEFAULT_X end
+  if type(hud.trackY) ~= "number" then hud.trackY = TRACK_DEFAULT_Y end
+  if type(hud.trackScale) ~= "number" then
+    -- Was a child of the plan HUD; inherit that scale until they set one.
+    hud.trackScale = type(hud.scale) == "number" and hud.scale or 1
+  end
+  if hud.showTrack == nil then hud.showTrack = true end
+  if hud.trackLocked == nil then hud.trackLocked = true end
+  if type(hud.trackSkin) ~= "string" then
+    hud.trackSkin = type(hud.hudSkin) == "string" and hud.hudSkin or "flat"
+  end
+  if type(hud.trackBarBorder) ~= "string" then hud.trackBarBorder = "none" end
   if hud.hudBorder == nil then hud.hudBorder = false end
   if type(hud.hudBorderStyle) ~= "string" then
     hud.hudBorderStyle = hud.hudBorder and "pixel" or "none"
@@ -95,17 +121,32 @@ local function db()
   if type(hud.hudOutline) ~= "string" then hud.hudOutline = "game" end
   if hud.hudHotkey == nil then hud.hudHotkey = true end
   if type(hud.hudHotkeyPos) ~= "string" then hud.hudHotkeyPos = "topright" end
-  if hud.hudCdAnim ~= "sweep" and hud.hudCdAnim ~= "swipe" then hud.hudCdAnim = "swipe" end
+  -- Old names had swipe=clock and sweep=vertical; flip saved picks once.
+  if hud.cdAnimNamesFixed == nil then
+    if hud.hudCdAnim == "swipe" then
+      hud.hudCdAnim = "sweep"
+    elseif hud.hudCdAnim == "sweep" then
+      hud.hudCdAnim = "swipe"
+    end
+    if hud.nextCdAnim == "swipe" then
+      hud.nextCdAnim = "sweep"
+    elseif hud.nextCdAnim == "sweep" then
+      hud.nextCdAnim = "swipe"
+    end
+    hud.cdAnimNamesFixed = true
+  end
+  if hud.hudCdAnim ~= "sweep" and hud.hudCdAnim ~= "swipe" then hud.hudCdAnim = "sweep" end
   if type(hud.nextSkin) ~= "string" then hud.nextSkin = "flat" end
   if type(hud.nextBarBorder) ~= "string" then hud.nextBarBorder = "none" end
   if type(hud.nextFont) ~= "string" then hud.nextFont = "game" end
   if type(hud.nextOutline) ~= "string" then hud.nextOutline = "game" end
   if hud.nextHotkey == nil then hud.nextHotkey = true end
   if type(hud.nextHotkeyPos) ~= "string" then hud.nextHotkeyPos = "topright" end
-  if hud.nextCdAnim ~= "sweep" and hud.nextCdAnim ~= "swipe" then hud.nextCdAnim = "swipe" end
+  if hud.nextCdAnim ~= "sweep" and hud.nextCdAnim ~= "swipe" then hud.nextCdAnim = "sweep" end
   -- Size used to be a percent. Values above the pixel max are that old scale.
   hud.hudFontSize = migrateFontSize(hud.hudFontSize, "hud")
   hud.nextFontSize = migrateFontSize(hud.nextFontSize, "next")
+  if type(hud.nextCdFontSize) ~= "number" then hud.nextCdFontSize = 36 end
   if type(hud.nextOutline) ~= "string" then hud.nextOutline = "game" end
   if hud.preview == nil then hud.preview = false end
   return hud
@@ -200,6 +241,9 @@ end
 
 local FONT_SIZE_MIN = 6
 local FONT_SIZE_MAX = 32
+local CD_FONT_SIZE_MIN = 12
+local CD_FONT_SIZE_MAX = 64
+local CD_FONT_SIZE_DEFAULT = 36
 
 local function defaultFontSize(kind)
   return kind == "next" and 14 or 12
@@ -210,6 +254,14 @@ local function clampFontSize(n, fallback)
   n = math.floor(n + 0.5)
   if n < FONT_SIZE_MIN then return FONT_SIZE_MIN end
   if n > FONT_SIZE_MAX then return FONT_SIZE_MAX end
+  return n
+end
+
+local function clampCdFontSize(n, fallback)
+  n = tonumber(n) or fallback or CD_FONT_SIZE_DEFAULT
+  n = math.floor(n + 0.5)
+  if n < CD_FONT_SIZE_MIN then return CD_FONT_SIZE_MIN end
+  if n > CD_FONT_SIZE_MAX then return CD_FONT_SIZE_MAX end
   return n
 end
 
@@ -224,25 +276,39 @@ migrateFontSize = function(n, kind)
   return clampFontSize(n, base)
 end
 
+local function chromePrefix(kind)
+  if kind == "next" then return "next" end
+  if kind == "track" then return "track" end
+  return "hud"
+end
+
 local function chromeStyle(kind)
   local hud = db()
-  local prefix = kind == "next" and "next" or "hud"
+  local prefix = chromePrefix(kind)
   local border = pick(hud[prefix .. "BarBorder"], BAR_BORDERS, "none")
   local size = 0
   if border == "thin" then size = 1 end
   if border == "normal" then size = 3 end
-  return {
+  local style = {
     skin = pick(hud[prefix .. "Skin"], SKINS, "flat"),
     barBorder = border,
     border = border ~= "none",
     size = size,
     color = copyColor(hud[prefix .. "BorderColor"], DEFAULT_ICON_BORDER),
     font = pick(hud[prefix .. "Font"], FONTS, "game"),
-    fontSize = clampFontSize(hud[prefix .. "FontSize"], defaultFontSize(kind)),
+    fontSize = clampFontSize(hud[prefix .. "FontSize"], defaultFontSize(kind == "next" and "next" or "hud")),
     outline = pick(hud[prefix .. "Outline"], OUTLINES, "game"),
     showHotkey = hud[prefix .. "Hotkey"] ~= false,
     hotkeyPos = HOTKEY_POS[hud[prefix .. "HotkeyPos"]] and hud[prefix .. "HotkeyPos"] or "topright",
   }
+  if kind == "next" then
+    style.showCdNumber = hud.nextCdNumber ~= false
+    style.cdFont = pick(hud.nextCdFont, FONTS, "game")
+    style.cdFontSize = clampCdFontSize(hud.nextCdFontSize, CD_FONT_SIZE_DEFAULT)
+    style.cdOutline = pick(hud.nextCdOutline, OUTLINES, "thick")
+    style.cdColor = copyColor(hud.nextCdColor, DEFAULT_CD_COLOR)
+  end
+  return style
 end
 
 local function ensureMask(btn, tex)
@@ -429,6 +495,53 @@ local function placeHotkey(btn)
   end
 end
 
+-- Next-action rem is a large centered countdown; plan HUD keeps a small bottom label.
+local function placeRem(btn)
+  local fs = btn and btn.rem
+  if not fs then return end
+  fs:ClearAllPoints()
+  if btn._chromeKind == "next" then
+    local style = chromeStyle("next")
+    local color = style.cdColor or DEFAULT_CD_COLOR
+    fs:SetPoint("CENTER", btn, "CENTER", 0, 0)
+    fs:SetTextColor(color.r, color.g, color.b, color.a)
+    local path
+    if NumberFontNormal and NumberFontNormal.GetFont then
+      local ok, p = pcall(NumberFontNormal.GetFont, NumberFontNormal)
+      if ok then path = p end
+    end
+    if style.cdFont ~= "game" and FONT_FILES[style.cdFont] then
+      path = FONT_FILES[style.cdFont]
+    end
+    local size = clampCdFontSize(style.cdFontSize, CD_FONT_SIZE_DEFAULT)
+    local outline = ""
+    if style.cdOutline == "none" then
+      outline = ""
+    elseif style.cdOutline == "thin" then
+      outline = "OUTLINE"
+    elseif style.cdOutline == "thick" then
+      outline = "THICKOUTLINE"
+    else
+      outline = "OUTLINE"
+    end
+    if path and fs.SetFont then
+      pcall(fs.SetFont, fs, path, size, outline)
+    elseif fs.SetFontObject then
+      pcall(fs.SetFontObject, fs, "NumberFontNormal")
+    end
+    if fs.SetShadowOffset then
+      if outline == "" then
+        fs:SetShadowOffset(1, -1)
+      else
+        fs:SetShadowOffset(0, 0)
+      end
+    end
+  else
+    fs:SetPoint("BOTTOM", btn, "BOTTOM", 0, 2)
+    fs:SetTextColor(1, 0.85, 0.3)
+  end
+end
+
 local function applyHotkeyFont(btn)
   local fs = btn and btn.hotkey
   if not fs then return end
@@ -518,6 +631,7 @@ local function applyIconChrome(btn)
   if btn.rem and btn.rem.SetDrawLayer then
     pcall(btn.rem.SetDrawLayer, btn.rem, "OVERLAY", 7)
   end
+  placeRem(btn)
   if btn.slotBorder and btn.slotBorder.SetDrawLayer then
     pcall(btn.slotBorder.SetDrawLayer, btn.slotBorder, "OVERLAY", 3)
   end
@@ -675,8 +789,9 @@ local function hideSweep(btn)
   if btn and btn.sweep then btn.sweep:Hide() end
 end
 
+-- Vertical shade (swipe mode): remaining CD covers from the top; reveal is bottom-up.
 local function updateSweep(btn, now)
-  if not btn or cdAnim(btn) ~= "sweep" then
+  if not btn or cdAnim(btn) ~= "swipe" then
     hideSweep(btn)
     return
   end
@@ -714,11 +829,12 @@ end
 
 applyCdAnim = function(btn)
   if not btn or not btn.cd then return end
-  local swipe = cdAnim(btn) == "swipe"
+  -- Sweep = clockwise clock reveal. Swipe = vertical bottom-up shade.
+  local clock = cdAnim(btn) == "sweep"
   if btn.cd.SetDrawSwipe then
-    pcall(btn.cd.SetDrawSwipe, btn.cd, swipe)
+    pcall(btn.cd.SetDrawSwipe, btn.cd, clock)
   end
-  if swipe then
+  if clock then
     hideSweep(btn)
   else
     updateSweep(btn, GetTime())
@@ -757,11 +873,75 @@ local function setSwipe(btn, key, readyAt, now)
   updateSweep(btn, now)
 end
 
+local function formatCdLeft(seconds)
+  if type(seconds) ~= "number" or seconds <= 0.05 then return "" end
+  if seconds >= 60 then
+    return string.format("%d:%02d", math.floor(seconds / 60), math.floor(seconds % 60))
+  end
+  local whole = math.ceil(seconds - 0.001)
+  if whole < 1 then return "" end
+  return tostring(whole)
+end
+
+local function nextCdNumberEnabled()
+  return db().nextCdNumber ~= false
+end
+
+-- Spell's own cooldown end, ignoring GCD / cast lockout.
+local function spellCooldownReadyAt(key, now)
+  if not key or not ns.Priority or not ns.Priority.spellCooldownReadyAt then return nil end
+  local state = State and State.Get and State.Get()
+  if not state then return nil end
+  local ok, when = pcall(ns.Priority.spellCooldownReadyAt, state, key, now)
+  if ok and type(when) == "number" then return when end
+  return nil
+end
+
+-- Large centered countdown only while the next press's spell is on cooldown.
+-- Cast time and GCD waits still get swipe/sweep, but not this number.
+local function updateIconCdNumber(btn, now)
+  if not btn or not btn.rem then return end
+  if btn._chromeKind ~= "next" or not nextCdNumberEnabled() then
+    if btn._cdNumber then
+      btn.rem:SetText("")
+      btn.rem:Hide()
+      btn._cdNumber = nil
+    end
+    return
+  end
+  now = now or GetTime()
+  local key = btn._cdKey or btn._texKey
+  local spellReady = spellCooldownReadyAt(key, now)
+  if type(spellReady) ~= "number" or spellReady <= now + 0.05 then
+    if btn._cdNumber then
+      btn.rem:SetText("")
+      btn.rem:Hide()
+      btn._cdNumber = nil
+    end
+    return
+  end
+  local text = formatCdLeft(spellReady - now)
+  if not text or text == "" then
+    btn.rem:SetText("")
+    btn.rem:Hide()
+    btn._cdNumber = nil
+    return
+  end
+  btn._cdNumber = true
+  btn.rem:SetText(text)
+  btn.rem:Show()
+end
+
 local function updateActiveSweeps(now)
   for i = 1, #chromeButtons do
     local btn = chromeButtons[i]
-    if btn._cdReadyAt and btn:IsShown() then
-      updateSweep(btn, now)
+    if btn:IsShown() then
+      if btn._cdReadyAt then
+        updateSweep(btn, now)
+      end
+      if btn._chromeKind == "next" then
+        updateIconCdNumber(btn, now)
+      end
     end
   end
 end
@@ -774,6 +954,17 @@ local function clearWashes(btn)
     btn.rem:SetText("")
     btn.rem:Hide()
   end
+  btn._cdNumber = nil
+end
+
+-- Cooldown wait: leave the icon in color. Swipe/sweep already darken the
+-- unfinished part — desaturating or dimming greys the revealed wedge too.
+local function setCdWaitLook(btn, key, readyAt, now)
+  btn.dim:Hide()
+  btn.tex:SetDesaturated(false)
+  setSwipe(btn, key, readyAt, now)
+  clearWashes(btn)
+  updateIconCdNumber(btn, now)
 end
 
 local function setWashes(btn, outOfRange, oom, expiring, expiresIn)
@@ -840,10 +1031,7 @@ local function setIcon(btn, key, ready, readyAt, now, outOfRange, expiring, expi
     setWashes(btn, outOfRange, oom, false, nil)
   elseif readyAt and readyAt > now + 0.05 then
     -- Cooldown still owns the wait. Amber starts once the spell itself is ready.
-    btn.dim:Show()
-    btn.tex:SetDesaturated(true)
-    setSwipe(btn, key, readyAt, now)
-    clearWashes(btn)
+    setCdWaitLook(btn, key, readyAt, now)
   elseif expiring then
     -- Amber: visible early, countdown running, not press-now.
     btn.dim:Hide()
@@ -856,10 +1044,7 @@ local function setIcon(btn, key, ready, readyAt, now, outOfRange, expiring, expi
     clearSwipe(btn)
     clearWashes(btn)
   else
-    btn.dim:Show()
-    btn.tex:SetDesaturated(true)
-    setSwipe(btn, key, readyAt, now)
-    clearWashes(btn)
+    setCdWaitLook(btn, key, readyAt, now)
   end
 end
 
@@ -1530,11 +1715,35 @@ function HUD.HighlightDebug()
   return highlightDebug
 end
 
-local function buildTrackReminder(anchor)
-  trackBox = CreateFrame("Frame", nil, root)
+local function applyTrackMouse()
+  if not trackBox then return end
+  trackBox:EnableMouse(trackUnlocked)
+  if trackUnlocked then
+    trackBox:RegisterForDrag("LeftButton")
+  end
+end
+
+local function buildTrackReminder()
+  local d = db()
+  trackUnlocked = d.trackLocked == false
+  trackBox = CreateFrame("Frame", "RotatorTrackReminder", UIParent)
   trackBox:SetSize(TRACK_SIZE, TRACK_SIZE)
-  trackBox:SetPoint("RIGHT", anchor, "LEFT", -12, 0)
+  trackBox:SetPoint(d.trackPoint, UIParent, d.trackRelativePoint, d.trackX, d.trackY)
+  trackBox:SetScale(clampScale(d.trackScale))
   trackBox:SetClipsChildren(true)
+  trackBox:SetMovable(true)
+  trackBox:SetClampedToScreen(true)
+  trackBox:SetFrameStrata("MEDIUM")
+  trackBox:RegisterForDrag("LeftButton")
+  trackBox:SetScript("OnDragStart", function(self)
+    if trackUnlocked then self:StartMoving() end
+  end)
+  trackBox:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    local point, _, rel, x, y = self:GetPoint(1)
+    local hud = db()
+    hud.trackPoint, hud.trackRelativePoint, hud.trackX, hud.trackY = point, rel, x, y
+  end)
   trackBox:Hide()
 
   trackRuler = CreateFrame("StatusBar", nil, trackBox)
@@ -1562,7 +1771,7 @@ local function buildTrackReminder(anchor)
     cell.tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     cell.tex:SetTexture(iconTexture(key))
     cell._iconSize = TRACK_SIZE
-    prepareChrome(cell, "hud")
+    prepareChrome(cell, "track")
     cell.hotkey = cell:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
     cell.hotkey:SetPoint("TOPRIGHT", cell, "TOPRIGHT", -2, -2)
     cell.hotkey:SetJustifyH("RIGHT")
@@ -1574,6 +1783,7 @@ local function buildTrackReminder(anchor)
     cell:SetAlpha(0)
     trackCells[typeId] = cell
   end
+  applyTrackMouse()
 end
 
 local function cellShown(key)
@@ -1779,15 +1989,45 @@ local function applySecretMarks(snap)
   end
 end
 
+local function trackEnabled()
+  return db().showTrack ~= false
+end
+
+local function hideTracking()
+  if trackBox then
+    if trackEnabled() and trackUnlocked then
+      -- Ghost Track Beasts so the frame can be found and dragged while unlocked.
+      for typeId = 1, 7 do
+        local cell = trackCells and trackCells[typeId]
+        if cell then
+          local ghost = typeId == 1
+          cell:SetAlpha(ghost and 0.45 or 0)
+          if cell.hotkey then
+            cell.hotkey:SetText("")
+            cell.hotkey:Hide()
+          end
+        end
+      end
+      if trackRuler then
+        trackRuler._plain = nil
+        trackRuler:SetValue(1)
+      end
+      trackBox:Show()
+    else
+      trackBox:Hide()
+    end
+  end
+  updateTrackBorders(nil)
+end
+
 local function updateTracking(spec)
-  if not trackBox or not ns.Tracking or not ns.Tracking.Poll then
-    updateTrackBorders(nil)
+  if not trackEnabled() or not trackBox or not ns.Tracking or not ns.Tracking.Poll then
+    hideTracking()
     return
   end
   local snap = ns.Tracking.Poll(spec)
-  if not snap.show then
-    trackBox:Hide()
-    updateTrackBorders(nil)
+  if not snap or not snap.show then
+    hideTracking()
     return
   end
   local active = snap.tracked
@@ -1797,7 +2037,7 @@ local function updateTracking(spec)
     local visible = known and not (active and active[typeId])
     cell:SetAlpha(visible and 1 or 0)
     local text = visible and Keybinds and Keybinds.Get and Keybinds.Get(cell.key)
-    if chromeStyle("hud").showHotkey and text and text ~= "" then
+    if chromeStyle("track").showHotkey and text and text ~= "" then
       cell.hotkey:SetText(text)
       cell.hotkey:Show()
     else
@@ -1968,10 +2208,7 @@ local function setCooldownIcon(btn, info, now)
     clearSwipe(btn)
     clearWashes(btn)
   else
-    btn.dim:Show()
-    btn.tex:SetDesaturated(true)
-    setSwipe(btn, info.key, info.readyAt, now)
-    clearWashes(btn)
+    setCdWaitLook(btn, info.key, info.readyAt, now)
     if btn.rem and info.readyAt and ns.TestMode and ns.TestMode.FormatRemaining then
       local text = ns.TestMode.FormatRemaining(info.readyAt - now)
       if text and text ~= "" then
@@ -2454,7 +2691,7 @@ function HUD.Refresh()
     hideNextAction()
     pressKey = nil
     nextKey = nil
-    updateTrackBorders(nil)
+    hideTracking()
     return
   end
   if hudEnabled() then
@@ -2468,7 +2705,7 @@ function HUD.Refresh()
   if previewEnabled() and not s.inCombat and not s.hasHostileTarget then
     pressKey = nil
     nextKey = nil
-    updateTrackBorders(nil)
+    hideTracking()
     if hudEnabled() then
       previewPlaceholders(now)
     else
@@ -2568,6 +2805,18 @@ function HUD.SetLocked(lock)
     end
   end
   applyNextActionMouse()
+  HUD.Refresh()
+end
+
+function HUD.SetTrackLocked(lock)
+  trackUnlocked = not lock
+  db().trackLocked = lock and true or false
+  applyTrackMouse()
+  HUD.Refresh()
+end
+
+function HUD.TrackLocked()
+  return not trackUnlocked
 end
 
 function HUD.SetScale(scale)
@@ -2582,9 +2831,41 @@ function HUD.SetNextScale(scale)
   if nextFrame then nextFrame:SetScale(scale) end
 end
 
+function HUD.SetTrackScale(scale)
+  scale = clampScale(scale)
+  db().trackScale = scale
+  if trackBox then trackBox:SetScale(scale) end
+end
+
+function HUD.SetShowTrack(on)
+  db().showTrack = on and true or false
+  HUD.Refresh()
+end
+
+function HUD.TrackShown()
+  return trackEnabled()
+end
+
 function HUD.SetShowNextIcon(on)
   db().showNextIcon = on and true or false
   HUD.Refresh()
+end
+
+function HUD.SetNextCdNumber(on)
+  db().nextCdNumber = on and true or false
+  if nextBtn then
+    if on then
+      updateIconCdNumber(nextBtn, GetTime())
+    elseif nextBtn._cdNumber and nextBtn.rem then
+      nextBtn.rem:SetText("")
+      nextBtn.rem:Hide()
+      nextBtn._cdNumber = nil
+    end
+  end
+end
+
+function HUD.NextCdNumberShown()
+  return nextCdNumberEnabled()
 end
 
 function HUD.SetShowHud(on)
@@ -2608,7 +2889,7 @@ end
 
 function HUD.GetIconChrome(kind, field)
   local hud = db()
-  local prefix = kind == "next" and "next" or "hud"
+  local prefix = chromePrefix(kind)
   if field == "border" then
     return normalizeBorderStyle(hud[prefix .. "BorderStyle"]) ~= "none"
   end
@@ -2625,7 +2906,7 @@ function HUD.GetIconChrome(kind, field)
     return pick(hud[prefix .. "Font"], FONTS, "game")
   end
   if field == "fontSize" then
-    return clampFontSize(hud[prefix .. "FontSize"], defaultFontSize(kind))
+    return clampFontSize(hud[prefix .. "FontSize"], defaultFontSize(kind == "next" and "next" or "hud"))
   end
   if field == "outline" then
     return pick(hud[prefix .. "Outline"], OUTLINES, "game")
@@ -2642,6 +2923,21 @@ function HUD.GetIconChrome(kind, field)
     if hud[prefix .. "CdAnim"] == "sweep" then return "sweep" end
     return "swipe"
   end
+  if field == "cdNumber" then
+    return hud.nextCdNumber ~= false
+  end
+  if field == "cdFont" then
+    return pick(hud.nextCdFont, FONTS, "game")
+  end
+  if field == "cdFontSize" then
+    return clampCdFontSize(hud.nextCdFontSize, CD_FONT_SIZE_DEFAULT)
+  end
+  if field == "cdOutline" then
+    return pick(hud.nextCdOutline, OUTLINES, "thick")
+  end
+  if field == "cdColor" then
+    return copyColor(hud.nextCdColor, DEFAULT_CD_COLOR)
+  end
   if field == "size" then
     return clampBorderSize(hud[prefix .. "BorderSize"])
   end
@@ -2653,7 +2949,7 @@ end
 
 function HUD.SetIconChrome(kind, field, value)
   local hud = db()
-  local prefix = kind == "next" and "next" or "hud"
+  local prefix = chromePrefix(kind)
   if field == "border" then
     hud[prefix .. "Border"] = value and true or false
     hud[prefix .. "BorderStyle"] = value and "pixel" or "none"
@@ -2677,6 +2973,25 @@ function HUD.SetIconChrome(kind, field, value)
     hud[prefix .. "HotkeyPos"] = (type(value) == "string" and HOTKEY_POS[value]) and value or "topright"
   elseif field == "cdAnim" then
     hud[prefix .. "CdAnim"] = value == "sweep" and "sweep" or "swipe"
+  elseif field == "cdNumber" then
+    hud.nextCdNumber = value and true or false
+    if nextBtn then
+      if value then
+        updateIconCdNumber(nextBtn, GetTime())
+      elseif nextBtn._cdNumber and nextBtn.rem then
+        nextBtn.rem:SetText("")
+        nextBtn.rem:Hide()
+        nextBtn._cdNumber = nil
+      end
+    end
+  elseif field == "cdFont" then
+    hud.nextCdFont = pick(value, FONTS, "game")
+  elseif field == "cdFontSize" then
+    hud.nextCdFontSize = clampCdFontSize(value, CD_FONT_SIZE_DEFAULT)
+  elseif field == "cdOutline" then
+    hud.nextCdOutline = pick(value, OUTLINES, "thick")
+  elseif field == "cdColor" and type(value) == "table" then
+    hud.nextCdColor = copyColor(value, DEFAULT_CD_COLOR)
   elseif field == "size" then
     hud[prefix .. "BorderSize"] = clampBorderSize(value)
   elseif field == "color" and type(value) == "table" then
@@ -2690,8 +3005,14 @@ function HUD.Reset()
   d.point, d.relativePoint, d.x, d.y = "CENTER", "CENTER", 0, -180
   d.nextPoint, d.nextRelativePoint = "CENTER", "CENTER"
   d.nextX, d.nextY = NEXT_DEFAULT_X, NEXT_DEFAULT_Y
+  d.trackPoint, d.trackRelativePoint = "CENTER", "CENTER"
+  d.trackX, d.trackY = TRACK_DEFAULT_X, TRACK_DEFAULT_Y
   d.scale = 1
   d.nextScale = 1
+  d.trackScale = 1
+  d.showTrack = true
+  d.trackSkin = "flat"
+  d.trackLocked = true
   d.locked = true
   if root then
     root:ClearAllPoints()
@@ -2703,7 +3024,13 @@ function HUD.Reset()
     nextFrame:SetPoint("CENTER", UIParent, "CENTER", NEXT_DEFAULT_X, NEXT_DEFAULT_Y)
     nextFrame:SetScale(1)
   end
+  if trackBox then
+    trackBox:ClearAllPoints()
+    trackBox:SetPoint("CENTER", UIParent, "CENTER", TRACK_DEFAULT_X, TRACK_DEFAULT_Y)
+    trackBox:SetScale(1)
+  end
   HUD.SetLocked(true)
+  HUD.SetTrackLocked(true)
   HUD.Refresh()
 end
 
@@ -2740,8 +3067,8 @@ function HUD.Init()
   mainBtn = makeIcon(root, 64)
   mainBtn:SetPoint("LEFT", root, "LEFT", 0, 0)
 
-  -- Sits left of the rotation so a mismatch doesn't look like the next press.
-  buildTrackReminder(mainBtn)
+  -- Own frame: Improved Tracking cue, independent of the plan HUD.
+  buildTrackReminder()
 
   queueBtns = {}
   for i = 1, 2 do

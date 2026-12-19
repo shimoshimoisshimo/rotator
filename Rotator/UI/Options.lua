@@ -241,10 +241,67 @@ local function setNextScale(value)
   end
 end
 
+local function getTrackScale()
+  local hud = RotatorDB and RotatorDB.hud
+  local scale = hud and hud.trackScale
+  if type(scale) ~= "number" then
+    scale = hud and hud.scale
+  end
+  if type(scale) ~= "number" then return 1 end
+  return scale
+end
+
+local function setTrackScale(value)
+  if ns.HUD and ns.HUD.SetTrackScale then
+    ns.HUD.SetTrackScale(value)
+  else
+    RotatorDB = RotatorDB or {}
+    RotatorDB.hud = RotatorDB.hud or {}
+    RotatorDB.hud.trackScale = value
+  end
+end
+
+local function getShowTrack()
+  if ns.HUD and ns.HUD.TrackShown then return ns.HUD.TrackShown() end
+  local hud = RotatorDB and RotatorDB.hud
+  if hud and hud.showTrack == false then return false end
+  return true
+end
+
+local function setShowTrack(value)
+  if ns.HUD and ns.HUD.SetShowTrack then
+    ns.HUD.SetShowTrack(value and true or false)
+  else
+    RotatorDB = RotatorDB or {}
+    RotatorDB.hud = RotatorDB.hud or {}
+    RotatorDB.hud.showTrack = value and true or false
+  end
+end
+
+local function getTrackLocked()
+  if ns.HUD and ns.HUD.TrackLocked then return ns.HUD.TrackLocked() end
+  local hud = RotatorDB and RotatorDB.hud
+  if hud and hud.trackLocked == false then return false end
+  return true
+end
+
+local function setTrackLocked(value)
+  if ns.HUD and ns.HUD.SetTrackLocked then
+    ns.HUD.SetTrackLocked(value and true or false)
+  else
+    RotatorDB = RotatorDB or {}
+    RotatorDB.hud = RotatorDB.hud or {}
+    RotatorDB.hud.trackLocked = value and true or false
+  end
+end
+
 local DEFAULT_ICON_BORDER_HEX = "ffffffff"
+local DEFAULT_CD_NUMBER_HEX = "fff2f0bf"
 
 local function chromeKind(kind)
-  return kind == "next" and "next" or "hud"
+  if kind == "next" then return "next" end
+  if kind == "track" then return "track" end
+  return "hud"
 end
 
 local function choiceOptions(choices)
@@ -292,8 +349,8 @@ end
 
 local function cdAnimOptions()
   return choiceOptions({
-    { "swipe", "Swipe" },
     { "sweep", "Sweep" },
+    { "swipe", "Swipe" },
   })
 end
 
@@ -432,6 +489,25 @@ local function setShowNextIcon(value)
     RotatorDB = RotatorDB or {}
     RotatorDB.hud = RotatorDB.hud or {}
     RotatorDB.hud.showNextIcon = value and true or false
+  end
+end
+
+local function getNextCdNumber()
+  if ns.HUD and ns.HUD.NextCdNumberShown then return ns.HUD.NextCdNumberShown() end
+  local hud = RotatorDB and RotatorDB.hud
+  if hud and hud.nextCdNumber == false then return false end
+  return true
+end
+
+local function setNextCdNumber(value)
+  if ns.HUD and ns.HUD.SetIconChrome then
+    ns.HUD.SetIconChrome("next", "cdNumber", value and true or false)
+  elseif ns.HUD and ns.HUD.SetNextCdNumber then
+    ns.HUD.SetNextCdNumber(value and true or false)
+  else
+    RotatorDB = RotatorDB or {}
+    RotatorDB.hud = RotatorDB.hud or {}
+    RotatorDB.hud.nextCdNumber = value and true or false
   end
 end
 
@@ -600,8 +676,17 @@ function Options.Refresh()
     pcall(Settings.NotifyUpdate, "Rotator_HudScale")
     pcall(Settings.NotifyUpdate, "Rotator_ShowHud")
     pcall(Settings.NotifyUpdate, "Rotator_ShowNextIcon")
+    pcall(Settings.NotifyUpdate, "Rotator_NextCdNumber")
+    pcall(Settings.NotifyUpdate, "Rotator_NextCdFont")
+    pcall(Settings.NotifyUpdate, "Rotator_NextCdFontSize")
+    pcall(Settings.NotifyUpdate, "Rotator_NextCdOutline")
+    pcall(Settings.NotifyUpdate, "Rotator_NextCdColor")
     pcall(Settings.NotifyUpdate, "Rotator_HudPreview")
     pcall(Settings.NotifyUpdate, "Rotator_NextIconScale")
+    pcall(Settings.NotifyUpdate, "Rotator_ShowTrack")
+    pcall(Settings.NotifyUpdate, "Rotator_TrackLocked")
+    pcall(Settings.NotifyUpdate, "Rotator_TrackScale")
+    pcall(Settings.NotifyUpdate, "Rotator_TrackSkin")
     pcall(Settings.NotifyUpdate, "Rotator_HudSkin")
     pcall(Settings.NotifyUpdate, "Rotator_HudBarBorder")
     pcall(Settings.NotifyUpdate, "Rotator_HudFont")
@@ -716,7 +801,11 @@ function Options.Init()
     cat, "Rotator_HudLocked", varTypeBool(), "Lock HUD", defaultTrue(),
     getHudLocked, setHudLocked
   )
-  Settings.CreateCheckbox(cat, lockSetting, "When unlocked, drag the HUD. Same as /rotator lock | unlock.")
+  Settings.CreateCheckbox(
+    cat, lockSetting,
+    "When unlocked, drag the plan HUD and next action icon. Same as /rotator lock | unlock. "
+      .. "The tracking helper has its own lock under Tracking helper."
+  )
 
   if Settings.CreateSlider and Settings.CreateSliderOptions then
     local scaleSetting = Settings.RegisterProxySetting(
@@ -739,25 +828,8 @@ function Options.Init()
   Settings.CreateCheckbox(
     cat, nextIconSetting,
     "Shows one large icon for the spell to press now, near your character. "
-      .. "The plan HUD stays as it is. Unlock the HUD to drag the icon."
+      .. "The plan HUD stays as it is. Appearance options are under Next action appearance."
   )
-
-  if Settings.CreateSlider and Settings.CreateSliderOptions then
-    local nextScaleSetting = Settings.RegisterProxySetting(
-      cat, "Rotator_NextIconScale", varTypeNumber(), "Next action icon scale", 1,
-      getNextScale, setNextScale
-    )
-    local nextSliderOptions = Settings.CreateSliderOptions(0.5, 2.0, 0.05)
-    if nextSliderOptions.SetLabelFormatter and MinimalSliderWithSteppersMixin and FormatPercentage then
-      pcall(function()
-        nextSliderOptions:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, FormatPercentage)
-      end)
-    end
-    Settings.CreateSlider(
-      cat, nextScaleSetting, nextSliderOptions,
-      "Size of the next action icon. Independent of the plan HUD scale."
-    )
-  end
 
   local previewSetting = Settings.RegisterProxySetting(
     cat, "Rotator_HudPreview", varTypeBool(), "HUD preview", defaultFalse(),
@@ -787,6 +859,22 @@ function Options.Init()
 
   local function addAppearance(kind, prefix, title)
     section(title)
+    if kind == "next" and Settings.CreateSlider and Settings.CreateSliderOptions then
+      local nextScaleSetting = Settings.RegisterProxySetting(
+        cat, "Rotator_NextIconScale", varTypeNumber(), "Next action icon scale", 1,
+        getNextScale, setNextScale
+      )
+      local nextSliderOptions = Settings.CreateSliderOptions(0.5, 2.0, 0.05)
+      if nextSliderOptions.SetLabelFormatter and MinimalSliderWithSteppersMixin and FormatPercentage then
+        pcall(function()
+          nextSliderOptions:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, FormatPercentage)
+        end)
+      end
+      Settings.CreateSlider(
+        cat, nextScaleSetting, nextSliderOptions,
+        "Size of the next action icon. Independent of the plan HUD scale."
+      )
+    end
     if not (Settings.CreateDropdown and Settings.CreateControlTextContainer) then return end
     local function dropdown(variable, label, fallback, getterField, options, tooltip)
       local setting = Settings.RegisterProxySetting(
@@ -798,7 +886,43 @@ function Options.Init()
     end
     dropdown(prefix .. "Skin", "Skin", "flat", "skin", skinOptions, "Classic and Blizzard use the action-button frame. Flat is the plain icon. Dark adds a dark slot.")
     dropdown(prefix .. "BarBorder", "Border", "none", "barBorder", barBorderOptions, "Normal, thin, or no border around the icons.")
-    dropdown(prefix .. "CdAnim", "Cooldown animation", "swipe", "cdAnim", cdAnimOptions, "Swipe is the clock-style cooldown. Sweep is a vertical shade that clears as the cooldown or GCD finishes.")
+    dropdown(prefix .. "CdAnim", "Cooldown animation", "sweep", "cdAnim", cdAnimOptions, "Sweep is the clockwise clock reveal. Swipe is a vertical shade that clears from the bottom up.")
+    if kind == "next" then
+      local cdNumberSetting = Settings.RegisterProxySetting(
+        cat, "Rotator_NextCdNumber", varTypeBool(), "Cooldown number", defaultTrue(),
+        function() return getChromeChoice(kind, "cdNumber", true) end,
+        function(value) setChromeChoice(kind, "cdNumber", value and true or false) end
+      )
+      Settings.CreateCheckbox(
+        cat, cdNumberSetting,
+        "Large countdown in the middle of the icon while that spell is on cooldown. "
+          .. "Swipe or sweep still draws underneath."
+      )
+      dropdown(prefix .. "CdFont", "Cooldown font", "game", "cdFont", fontOptions, "Font for the cooldown countdown.")
+      local cdSizeSetting = Settings.RegisterProxySetting(
+        cat, prefix .. "CdFontSize", varTypeNumber(), "Cooldown size", 36,
+        function() return getChromeChoice(kind, "cdFontSize", 36) end,
+        function(value) setChromeChoice(kind, "cdFontSize", value) end
+      )
+      local cdSizeTip = "Cooldown countdown size in pixels."
+      if not addFontSizeInput(layout, cdSizeSetting, cdSizeTip) and Settings.CreateSlider and Settings.CreateSliderOptions then
+        Settings.CreateSlider(cat, cdSizeSetting, Settings.CreateSliderOptions(12, 64, 1), cdSizeTip)
+      end
+      dropdown(prefix .. "CdOutline", "Cooldown outline", "thick", "cdOutline", outlineOptions, "Outline on the cooldown countdown.")
+      if Settings.CreateColorSwatch then
+        local cdColorSetting = Settings.RegisterProxySetting(
+          cat, prefix .. "CdColor", varTypeString(), "Cooldown color", DEFAULT_CD_NUMBER_HEX,
+          function()
+            return colorToHex(getChromeChoice(kind, "cdColor", nil), DEFAULT_CD_NUMBER_HEX)
+          end,
+          function(hex)
+            local r, g, b, a = hexToRgba(hex, DEFAULT_CD_NUMBER_HEX)
+            setChromeChoice(kind, "cdColor", { r = r, g = g, b = b, a = a })
+          end
+        )
+        Settings.CreateColorSwatch(cat, cdColorSetting, "Color of the cooldown countdown.")
+      end
+    end
     dropdown(prefix .. "Font", "Keybind font", "game", "font", fontOptions, "Font for the keybind text on the icons.")
     local defaultPx = kind == "next" and 14 or 12
     local sizeSetting = Settings.RegisterProxySetting(
@@ -821,6 +945,52 @@ function Options.Init()
   end
   addAppearance("hud", "Rotator_Hud", "HUD appearance")
   addAppearance("next", "Rotator_Next", "Next action appearance")
+
+  section("Tracking helper")
+  local showTrackSetting = Settings.RegisterProxySetting(
+    cat, "Rotator_ShowTrack", varTypeBool(), "Show tracking helper", defaultTrue(),
+    getShowTrack, setShowTrack
+  )
+  Settings.CreateCheckbox(
+    cat, showTrackSetting,
+    "Shows the Improved Tracking cue when your tracking does not match the target."
+  )
+  local trackLockSetting = Settings.RegisterProxySetting(
+    cat, "Rotator_TrackLocked", varTypeBool(), "Lock tracking helper", defaultTrue(),
+    getTrackLocked, setTrackLocked
+  )
+  Settings.CreateCheckbox(
+    cat, trackLockSetting,
+    "When unlocked, a dim Track Beasts ghost stays visible so you can drag the helper. "
+      .. "Lock it again when you are done."
+  )
+  if Settings.CreateSlider and Settings.CreateSliderOptions then
+    local trackScaleSetting = Settings.RegisterProxySetting(
+      cat, "Rotator_TrackScale", varTypeNumber(), "Tracking helper scale", 1,
+      getTrackScale, setTrackScale
+    )
+    local trackSliderOptions = Settings.CreateSliderOptions(0.5, 2.0, 0.05)
+    if trackSliderOptions.SetLabelFormatter and MinimalSliderWithSteppersMixin and FormatPercentage then
+      pcall(function()
+        trackSliderOptions:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, FormatPercentage)
+      end)
+    end
+    Settings.CreateSlider(
+      cat, trackScaleSetting, trackSliderOptions,
+      "Size of the tracking helper. Independent of the plan HUD."
+    )
+  end
+  if Settings.CreateDropdown and Settings.CreateControlTextContainer then
+    local trackSkinSetting = Settings.RegisterProxySetting(
+      cat, "Rotator_TrackSkin", varTypeString(), "Skin", "flat",
+      function() return getChromeChoice("track", "skin", "flat") end,
+      function(value) setChromeChoice("track", "skin", value) end
+    )
+    Settings.CreateDropdown(
+      cat, trackSkinSetting, skinOptions,
+      "Classic and Blizzard use the action-button frame. Flat is the plain icon. Dark adds a dark slot."
+    )
+  end
 
   section("Highlights")
   local function addBorderColor(which, variable, label, tooltip, defaultHex)

@@ -1729,3 +1729,6 @@ Priority.castLength = castLength
 Priority.hawksUp = hawksUp
 Priority.sharedChoice = sharedChoice
 Priority.isReady = isReady
+-- Spell's own cooldown end time (casts + Essential Cooldowns). Does not include
+-- GCD or cast lockout — HUD cooldown numbers use this so cast time is not shown.
+Priority.spellCooldownReadyAt = readyAt

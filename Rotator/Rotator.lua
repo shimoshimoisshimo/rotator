@@ -180,7 +180,7 @@ local function onSlash(msg)
     print("|cff00ff00Rotator:|r locked")
   elseif cmd == "unlock" then
     ns.HUD.SetLocked(false)
-    print("|cff00ff00Rotator:|r unlocked — drag to move")
+    print("|cff00ff00Rotator:|r unlocked — drag the HUD or next action icon")
   elseif cmd == "scale" then
     local n = tonumber(rest)
     if not n then
