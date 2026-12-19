@@ -704,6 +704,7 @@ function Options.Refresh()
     pcall(Settings.NotifyUpdate, "Rotator_NextHotkeyPos")
     pcall(Settings.NotifyUpdate, "Rotator_NextCdAnim")
     pcall(Settings.NotifyUpdate, "Rotator_TestMode")
+    pcall(Settings.NotifyUpdate, "Rotator_ShowHighlights")
     pcall(Settings.NotifyUpdate, "Rotator_PressBorderColor")
     pcall(Settings.NotifyUpdate, "Rotator_NextBorderColor")
   end
@@ -993,6 +994,30 @@ function Options.Init()
   end
 
   section("Highlights")
+  local function getShowHighlights()
+    if ns.HUD and ns.HUD.HighlightsShown then return ns.HUD.HighlightsShown() end
+    local hud = RotatorDB and RotatorDB.hud
+    if hud and hud.showHighlights == false then return false end
+    return true
+  end
+  local function setShowHighlights(value)
+    if ns.HUD and ns.HUD.SetShowHighlights then
+      ns.HUD.SetShowHighlights(value and true or false)
+    else
+      RotatorDB = RotatorDB or {}
+      RotatorDB.hud = RotatorDB.hud or {}
+      RotatorDB.hud.showHighlights = value and true or false
+    end
+  end
+  local showHighlightsSetting = Settings.RegisterProxySetting(
+    cat, "Rotator_ShowHighlights", varTypeBool(), "Show highlights", defaultTrue(),
+    getShowHighlights, setShowHighlights
+  )
+  Settings.CreateCheckbox(
+    cat, showHighlightsSetting,
+    "Draws current (green) and next (amber) borders on your action bars. "
+      .. "Turn off to leave the bars unmarked."
+  )
   local function addBorderColor(which, variable, label, tooltip, defaultHex)
     local getValue = function()
       return getBorderHex(which)

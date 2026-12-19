@@ -77,6 +77,9 @@ local function db()
   if hud.showHud == nil then
     hud.showHud = true
   end
+  if hud.showHighlights == nil then
+    hud.showHighlights = true
+  end
   if type(hud.nextPoint) ~= "string" then hud.nextPoint = "CENTER" end
   if type(hud.nextRelativePoint) ~= "string" then hud.nextRelativePoint = "CENTER" end
   if type(hud.nextX) ~= "number" then hud.nextX = NEXT_DEFAULT_X end
@@ -1675,6 +1678,10 @@ local function clearNextBorderUsed()
   end
 end
 
+local function highlightsEnabled()
+  return db().showHighlights ~= false
+end
+
 function HUD.GetBorderColor(which)
   return borderColor(which == "next" and "next" or "press")
 end
@@ -1715,8 +1722,10 @@ local function updateTrackBorders(spellKey)
       end
     end
   end
-  paintPress(pressKey, labels)
-  paintNext(nextKey)
+  if highlightsEnabled() then
+    paintPress(pressKey, labels)
+    paintNext(nextKey)
+  end
   finishPressBorders()
   finishNextBorders()
   for button, mark in pairs(trackBorders) do
@@ -1986,8 +1995,10 @@ local function applySecretMarks(snap)
       end
     end
   end
-  paintPress(pressKey)
-  paintNext(nextKey)
+  if highlightsEnabled() then
+    paintPress(pressKey)
+    paintNext(nextKey)
+  end
   finishPressBorders()
   finishNextBorders()
   for button, mark in pairs(trackBorders) do
@@ -2868,6 +2879,15 @@ end
 
 function HUD.TrackShown()
   return trackEnabled()
+end
+
+function HUD.SetShowHighlights(on)
+  db().showHighlights = on and true or false
+  HUD.Refresh()
+end
+
+function HUD.HighlightsShown()
+  return highlightsEnabled()
 end
 
 function HUD.SetShowNextIcon(on)

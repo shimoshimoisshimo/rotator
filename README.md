@@ -91,7 +91,7 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 - **Tracking helper** — Improved Tracking cue as its own frame. Esc → Options → AddOns → Rotator → Tracking helper: show/hide, lock (dim ghost while unlocked for dragging), scale, and skin.
 - **Appearance** — skin (Classic, Flat, Dark, Blizzard), border (Normal, Thin, None), cooldown swipe or sweep, keybind font, size in pixels, outline, position, and whether the keybind is shown. Separate pages for the plan HUD and the next action icon. Esc → Options → AddOns → Rotator.
 - **HUD preview** — with no target, walks the current plan in priority order, including cooldown sweeps and Serpent Sting refreshes, so skin, border, and font can be checked. Esc → Options → AddOns → Rotator → HUD, or `/rotator preview`.
-- **Action-bar borders** — current press (default green) and next spell (default amber). Colors are under Esc → Options → AddOns → Rotator → Highlights.
+- **Action-bar borders** — current press (default green) and next spell (default amber). Toggle and colors are under Esc → Options → AddOns → Rotator → Highlights.
 - **Cooldown row** — Raptor Strike (Survival Melee), Rapid Fire and Elune's Light, or Death Wish (Fury). These never take the main icon. Keybinds included.
 - **Pre-pull** — Aspect of the Hawk → Trueshot Aura → Hunter's Mark when out of combat with a live hostile
 - **Range** — Forever Auto Shot window (8–35 yd). Label shows **DEAD ZONE** / **TOO FAR** / **MELEE** when relevant
