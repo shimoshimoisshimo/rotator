@@ -1084,6 +1084,51 @@ do
   assert_eq(Priority.isReady(state, S.SNIPER, 5), false, "mm Sniper Available mid-CD keeps the cast clock")
 end
 
+-- Sniper Shot's range buff: next 3 shots reach 45 yd for 10s. Past Auto Shot,
+-- Arcane is usable only while that buff still covers the press.
+do
+  local state = marksman()
+  Priority.applyCast(state, S.MARK, -1, -1)
+  state.debuffs.boss.sting = 999
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.castingKey = nil
+  state.range = {
+    band = "far",
+    shoot = false,
+    inRange = {
+      [S.MARK] = false, [S.STING] = false, [S.ARCANE] = false, [S.AIMED] = false, [S.SNIPER] = true,
+    },
+  }
+  local sug = Priority.evaluate(state, 0)
+  assert_eq(sug and sug.key, S.SNIPER, "mm far without buff: Sniper, not Arcane")
+
+  state.sniperRangeUntil = 10
+  state.sniperRangeCharges = 3
+  sug = Priority.evaluate(state, 0)
+  assert_eq(sug and sug.key, S.ARCANE, "mm far with buff: Arcane reaches 45 yd")
+  assert_eq(sug and sug.outOfRange, false, "mm far with buff: Arcane is not washed")
+  assert_eq(sug and sug.ready, true, "mm far with buff: Arcane is press-now")
+
+  -- Instant Arcane: skip it if the buff dies before the GCD lets it go off.
+  state.gcdUntil = 1.2
+  state.sniperRangeUntil = 1.0
+  sug = Priority.evaluate(state, 0)
+  assert_eq(sug and sug.key ~= S.ARCANE, true, "mm far: no Arcane if the buff expires before the GCD")
+
+  -- Aimed is a 2s cast; 1.5s left on the buff is not enough.
+  state.gcdUntil = 0
+  state.sniperRangeUntil = 1.5
+  state.lastCast[S.ARCANE] = 0 -- Arcane on CD; Aimed would otherwise be next
+  sug = Priority.evaluate(state, 0)
+  assert_eq(sug and sug.key ~= S.AIMED, true, "mm far: no Aimed if the buff expires mid-cast")
+
+  state.sniperRangeUntil = 10
+  state.sniperRangeCharges = 0
+  sug = Priority.evaluate(state, 0)
+  assert_eq(sug and sug.key, S.SNIPER, "mm far: spent charges drop the 45 yd window")
+end
+
 if failed > 0 then
   print(failed .. " failures")
   os.exit(1)

@@ -1243,6 +1243,10 @@ local function updateRangeLabel(s, sug)
   if not label and sug and sug.outOfRange then
     label = "OUT OF RANGE"
   end
+  -- Past Auto Shot, Sniper (and boosted shots) can still be in range.
+  if band == "far" and sug and sug.outOfRange == false then
+    label = nil
+  end
   if label then
     rangeText:SetText(label)
     if band == "dead" then
