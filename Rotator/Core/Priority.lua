@@ -22,6 +22,26 @@ local function copyTable(t)
   return out
 end
 
+-- Look-ahead only mutates a few bags. Share timings and scalar fields.
+local function copySimState(state)
+  if type(state) ~= "table" then return state end
+  local out = {}
+  for k, v in pairs(state) do
+    out[k] = v
+  end
+  if type(state.lastCast) == "table" then out.lastCast = copyTable(state.lastCast) end
+  if type(state.debuffs) == "table" then out.debuffs = copyTable(state.debuffs) end
+  if type(state.hawks) == "table" then out.hawks = copyTable(state.hawks) end
+  if type(state.cdm) == "table" then out.cdm = copyTable(state.cdm) end
+  if type(state.range) == "table" then out.range = copyTable(state.range) end
+  if type(state.oom) == "table" then out.oom = copyTable(state.oom) end
+  if type(state.otherTraps) == "table" then out.otherTraps = copyTable(state.otherTraps) end
+  if type(state.markImmune) == "table" then out.markImmune = copyTable(state.markImmune) end
+  if type(state.stingImmune) == "table" then out.stingImmune = copyTable(state.stingImmune) end
+  if type(state.stingAnswers) == "table" then out.stingAnswers = copyTable(state.stingAnswers) end
+  return out
+end
+
 local function timings(state)
   local t = state and state.timings
   if not t or not t.gcd then
@@ -790,8 +810,8 @@ function Priority.evaluate(state, now)
 
   -- During Aimed or Sniper, show what follows after the cast lands.
   if isCastTime(state.castingKey) and (state.castingUntil or 0) > now then
-    local sim = copyTable(state)
-    -- Cast already stamped on START; ensure state reflects completion at castingUntil.
+    local sim = copySimState(state)
+    -- Cast lockout ends at castingUntil; cooldown itself stamps on SUCCESS/land.
     sim.castingKey = nil
     sim.castingUntil = state.castingUntil
     sim.gcdUntil = math.max(sim.gcdUntil or 0, state.castingUntil)
@@ -1486,13 +1506,17 @@ function Priority.applyCast(state, key, castTime, now)
   now = now or castTime
   local t = timings(state)
   state.lastCast = state.lastCast or {}
-  state.lastCast[key] = castTime
+  local len = castLength(state, key, castTime)
+  -- Cast-time spells stamp the cooldown when the cast lands; instants stamp at press.
+  if len then
+    state.lastCast[key] = castTime + len
+  else
+    state.lastCast[key] = castTime
+  end
 
   if key == SPELLS.HAWK or key == SPELLS.ARCANE then
     state.lastShared = castTime
   end
-
-  local len = castLength(state, key, castTime)
 
   -- Warrior stance / next-swing / Bloodrage: no 1.5s GCD.
   if key == SPELLS.BATTLE_STANCE then
@@ -1558,8 +1582,7 @@ function Priority.applyCast(state, key, castTime, now)
 
   -- Sniper's range buff starts when the shot lands; boosted shots spend a charge.
   if key == SPELLS.SNIPER then
-    local land = castTime + (castLength(state, key, castTime) or 0)
-    Priority.noteSniperRangeCast(state, key, land)
+    Priority.noteSniperRangeCast(state, key, castTime + (len or 0))
   else
     Priority.noteSniperRangeCast(state, key, castTime)
   end
@@ -1650,7 +1673,7 @@ function Priority.queue(state, now, depth)
   depth = depth or 2
   now = now or 0
   local results = {}
-  local sim = copyTable(state)
+  local sim = copySimState(state)
   local t = now
   -- Already casting Aimed or Sniper: the queue is the plan after it lands.
   if isCastTime(sim.castingKey) and (sim.castingUntil or 0) > t then
@@ -1724,7 +1747,7 @@ function Priority.cooldownRow(state, now)
   return row
 end
 
-Priority.copyTable = copyTable
+Priority.copyTable = copySimState
 Priority.castLength = castLength
 Priority.hawksUp = hawksUp
 Priority.sharedChoice = sharedChoice

@@ -837,9 +837,6 @@ local function refreshSniperRange(now)
 end
 
 local function refreshTrueshot()
-  refreshKnownSpells()
-  refreshSpec()
-  refreshMode()
   -- Trueshot Aura is a tracked bar.
   local tracked = trackedAura(SPELLS.TRUESHOT)
   if tracked ~= nil then
@@ -1613,13 +1610,9 @@ local function onCastSucceeded(spellID)
   if Priority.noteSniperRangeCast then
     Priority.noteSniperRangeCast(state, key, now)
   end
-  local previous = state.lastCast[key]
+  -- Cooldowns start when the cast completes (SUCCESS), not at START.
+  state.lastCast[key] = now
   local castLen = (key == SPELLS.AIMED and t.aimed_cast) or (key == SPELLS.SNIPER and t.sniper_cast)
-  -- Aimed and Sniper stamp the cooldown at START. Success is the end of the cast.
-  local keptStart = castLen and previous and (now - previous) <= (castLen + 0.75)
-  if not keptStart then
-    state.lastCast[key] = now
-  end
 
   if key == SPELLS.HAWK or key == SPELLS.ARCANE then
     state.lastShared = now
@@ -1728,7 +1721,7 @@ local function onCastStart(spellID)
   state.castingKey = key
   state.castingUntil = now + len
   state.gcdUntil = now + t.gcd
-  state.lastCast[key] = now
+  -- Cooldown stamps on SUCCESS (cast complete), not here.
   if ns.HUD then ns.HUD.Refresh() end
 end
 
@@ -1831,8 +1824,21 @@ local function syncCdAlerts()
   state.otherTrapUntil = untilAt
 end
 
-function State.Get()
-  local now = GetTime and GetTime() or 0
+--- Known spells, spec, and melee/ranged mode. Only after login, spellbook, or talent/spec events.
+local function refreshBuild()
+  refreshKnownSpells()
+  refreshSpec()
+  refreshMode()
+end
+
+--- Live state without syncing auras/range. Safe for cheap HUD reads (CD numbers).
+function State.Peek()
+  return state
+end
+
+--- Refresh combat inputs. One path shared by Get and Evaluate.
+function State.Sync(now)
+  now = now or (GetTime and GetTime() or 0)
   updateTarget() -- death does not always fire PLAYER_TARGET_CHANGED
   pruneDebuffs(now)
   if not state.fury then
@@ -1841,8 +1847,6 @@ function State.Get()
     refreshTrueshot()
     refreshRapidFire(now)
     refreshSniperRange(now)
-  else
-    refreshKnownSpells()
   end
   learnTooltipCooldowns()
   syncCDM()
@@ -1857,28 +1861,21 @@ function State.Get()
   return state
 end
 
-function State.Evaluate(now)
+function State.Get()
+  return State.Sync()
+end
+
+--- Evaluate after one sync. `queueDepth` defaults to 2; pass 0 to skip look-ahead.
+function State.Evaluate(now, queueDepth)
   now = now or (GetTime and GetTime() or 0)
-  updateTarget()
-  pruneDebuffs(now)
-  if not state.fury then
-    syncHawks(now)
-    refreshTrueshot()
-    refreshRapidFire(now)
-    refreshSniperRange(now)
-  else
-    refreshKnownSpells()
+  State.Sync(now)
+  local sug = Priority.evaluate(state, now)
+  local queue = nil
+  if queueDepth == nil then queueDepth = 2 end
+  if queueDepth > 0 then
+    queue = Priority.queue(state, now, queueDepth)
   end
-  syncCDM()
-  if not state.fury then
-    local missed = Priority.resolveDebuffBars(state, now)
-    if missed and ns.Probe then ns.Probe.note(missed .. " immune") end
-  end
-  syncCdAlerts()
-  syncRange()
-  syncOom()
-  syncMelee()
-  return Priority.evaluate(state, now), Priority.queue(state, now, 2), Priority.cooldownRow(state, now)
+  return sug, queue, Priority.cooldownRow(state, now)
 end
 
 function State.Init()
@@ -1896,7 +1893,7 @@ function State.Init()
     arrivalTimeout = state.timings.hawk_arrival_timeout,
   })
   ns.hawkTracker = tracker
-  refreshKnownSpells()
+  refreshBuild()
   if state.fury then
     syncRage()
     syncStance()
@@ -1919,6 +1916,7 @@ function State.Init()
   frame:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
   frame:RegisterEvent("TRAIT_CONFIG_UPDATED")
   frame:RegisterEvent("TRAIT_TREE_CURRENCY_INFO_UPDATED")
+  frame:RegisterEvent("SPELLS_CHANGED")
   frame:RegisterUnitEvent("UNIT_AURA", "player")
   frame:RegisterUnitEvent("UNIT_COMBAT", "target")
 
@@ -1930,7 +1928,6 @@ function State.Init()
       refreshAspectHawk()
       refreshTrueshot()
       refreshRapidFire(GetTime())
-      if ns.Tracking and ns.Tracking.SyncMacro then ns.Tracking.SyncMacro() end
       learnTooltipCooldowns()
       if ns.HUD then ns.HUD.Refresh() end
     elseif event == "PLAYER_DEAD" then
@@ -1946,7 +1943,6 @@ function State.Init()
       if ns.HUD then ns.HUD.Refresh() end
     elseif event == "PLAYER_TARGET_CHANGED" then
       updateTarget()
-      if ns.Tracking and ns.Tracking.SyncMacro then ns.Tracking.SyncMacro() end
       if ns.HUD then ns.HUD.Refresh() end
     elseif event == "PLAYER_TOTEM_UPDATE" then
       onTotemChanged(...)
@@ -1964,8 +1960,9 @@ function State.Init()
       end
     elseif event == "CHARACTER_POINTS_CHANGED" or event == "PLAYER_TALENT_UPDATE"
         or event == "ACTIVE_TALENT_GROUP_CHANGED" or event == "TRAIT_CONFIG_UPDATED"
-        or event == "TRAIT_TREE_CURRENCY_INFO_UPDATED" then
+        or event == "TRAIT_TREE_CURRENCY_INFO_UPDATED" or event == "SPELLS_CHANGED" then
       tooltipCooldownDone = false
+      refreshBuild()
       refreshTrueshot()
       if ns.HUD then ns.HUD.Refresh() end
     elseif event == "UNIT_COMBAT" then
@@ -1981,17 +1978,16 @@ function State.Init()
     elseif event == "PLAYER_ENTERING_WORLD" then
       updateTarget()
       mergeTimings()
+      refreshBuild()
       refreshAspectHawk()
       refreshTrueshot()
       refreshRapidFire(GetTime())
-      if ns.Tracking and ns.Tracking.SyncMacro then ns.Tracking.SyncMacro() end
       learnTooltipCooldowns()
       if ns.HUD then ns.HUD.Refresh() end
     end
   end)
 
   State._frame = frame
-  if ns.Tracking and ns.Tracking.SyncMacro then ns.Tracking.SyncMacro() end
   learnTooltipCooldowns()
 end
 

@@ -129,7 +129,6 @@ local function printHelp()
   print("  /rotator sting [on|off] — Serpent Sting in the plan (toggle; works in combat)")
   print("  /rotator options  — open the Rotator options panel")
   print("  /rotator track    — debug tracking vs the target's creature type")
-  print("  /rotator macro    — pick up RotTrack; shift|ctrl|alt <type> sets a modifier")
   print("  /rotator preview  — show the HUD and next action icon with no target")
   print("  /rotator test     — Essential Cooldowns countdown bar")
   print("  /rotator help")
@@ -308,17 +307,6 @@ local function onSlash(msg)
       end
     else
       print("|cff00ff00Rotator:|r Tracking module not ready")
-    end
-  elseif cmd == "macro" then
-    if not ns.Tracking or not ns.Tracking.PickupMacro then
-      print("|cff00ff00Rotator:|r Tracking module not ready")
-    else
-      local mod, word = (rest or ""):match("^(%S+)%s+(%S+)$")
-      if mod and word then
-        print("|cff00ff00Rotator:|r " .. ns.Tracking.SetMod(mod:lower(), word:lower()))
-      else
-        ns.Tracking.PickupMacro()
-      end
     end
   elseif cmd == "preview" then
     if not ns.HUD or not ns.HUD.SetPreview then

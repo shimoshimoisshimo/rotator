@@ -59,30 +59,6 @@ assert_eq(Tracking.WantsReminder(1, false, false), true, "readable mismatch show
 assert_eq(Tracking.WantsReminder(1, false, true), false, "readable match hides")
 assert_eq(Tracking.WantsReminder(1, true, true), true, "secret type still drives the ruler")
 assert_eq(Tracking.NoteCast(19880), nil, "noting a cast returns nothing")
-local macroNames = {
-  [1] = "Track Beasts",
-  [3] = "Track Demons",
-  [4] = "Track Elementals",
-  [6] = "Track Undead",
-  [7] = "Track Humanoids",
-}
-local macroMods = { shift = 7, ctrl = 6, alt = 3 }
-assert_eq(
-  Tracking.MacroBody(4, macroMods, macroNames),
-  "#showtooltip\n/cast [mod:shift] Track Humanoids; [mod:ctrl] Track Undead; [mod:alt] Track Demons; Track Elementals",
-  "macro plain press follows the target"
-)
-assert_eq(
-  Tracking.MacroBody(1, { shift = 0, ctrl = 0, alt = 0 }, { [1] = "Track Beasts" }),
-  "#showtooltip\n/cast Track Beasts",
-  "macro with modifiers cleared"
-)
-assert_eq(
-  Tracking.MacroBody(1, macroMods, { [1] = "Track Beasts" }),
-  "#showtooltip\n/cast Track Beasts",
-  "unlearned modifier spells are left out"
-)
-assert_eq(Tracking.MacroBody(nil, {}, {}), "#showtooltip", "empty macro")
 
 assert_eq(Tracking.ShouldAdvise("mm"), true, "unreadable talent still advises marksmanship")
 assert_eq(Tracking.ShouldAdvise("bm"), false, "unreadable talent stays quiet on beast mastery")

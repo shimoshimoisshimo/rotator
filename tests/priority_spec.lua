@@ -77,7 +77,8 @@ do
   assert_eq(order[3], S.AIMED, "opener 3 aimed")
   assert_eq(order[4], S.HAWK, "opener 4 hawk")
   assert_eq(order[5], S.AIMED, "opener 5 aimed")
-  assert_eq(order[6], S.ARCANE, "opener 6 arcane")
+  -- Aimed CD starts at land, so the second Aimed finishes as Sting enters refresh.
+  assert_eq(order[6], S.STING, "opener 6 sting refresh before arcane")
 end
 
 -- 2) Shared slot rhythm for a minute, no flicker at 18s
@@ -1042,6 +1043,34 @@ do
 end
 
 -- Past Auto Shot range: ready Arcane (OOR) beats Sniper still cooling in range.
+-- Cast-time shot cooldowns start when the cast lands, not when it begins.
+do
+  local state = marksman()
+  local start = 10
+  local sniperLand = start + (Data.DEFAULTS.sniper_cast or 4)
+  Priority.applyCast(state, S.SNIPER, start, start)
+  assert_eq(state.lastCast[S.SNIPER], sniperLand, "sniper CD stamps at cast end")
+  local sniperCd = Data.DEFAULTS.sniper_cd or 15
+  assert_eq(Priority.spellCooldownReadyAt(state, S.SNIPER, sniperLand), sniperLand + sniperCd,
+    "sniper readyAt is 15s after land")
+  assert_eq(Priority.isReady(state, S.SNIPER, sniperLand + sniperCd - 1), false,
+    "sniper still cooling one second before land+cd")
+  assert_eq(Priority.isReady(state, S.SNIPER, sniperLand + sniperCd), true,
+    "sniper ready at land+cd")
+
+  state = marksman()
+  local aimedLand = start + (Data.DEFAULTS.aimed_cast or 2)
+  Priority.applyCast(state, S.AIMED, start, start)
+  assert_eq(state.lastCast[S.AIMED], aimedLand, "aimed CD stamps at cast end")
+  local aimedCd = Data.DEFAULTS.aimed_cd or 6
+  assert_eq(Priority.spellCooldownReadyAt(state, S.AIMED, aimedLand), aimedLand + aimedCd,
+    "aimed readyAt is cd after land")
+  assert_eq(Priority.isReady(state, S.AIMED, aimedLand + aimedCd - 1), false,
+    "aimed still cooling one second before land+cd")
+  assert_eq(Priority.isReady(state, S.AIMED, aimedLand + aimedCd), true,
+    "aimed ready at land+cd")
+end
+
 -- Mid-CD Available must not make Sniper look press-now either.
 do
   local state = marksman()

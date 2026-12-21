@@ -915,9 +915,10 @@ local function nextCdNumberEnabled()
 end
 
 -- Spell's own cooldown end, ignoring GCD / cast lockout.
+-- Peek only: never State.Get here — this runs every frame with the swipe tick.
 local function spellCooldownReadyAt(key, now)
   if not key or not ns.Priority or not ns.Priority.spellCooldownReadyAt then return nil end
-  local state = State and State.Get and State.Get()
+  local state = State and (State.Peek and State.Peek() or (State.Get and State.Get()))
   if not state then return nil end
   local ok, when = pcall(ns.Priority.spellCooldownReadyAt, state, key, now)
   if ok and type(when) == "number" then return when end
@@ -1161,6 +1162,10 @@ local pressBorderUsed = {}
 local nextBorders = {}
 local nextBorderUsed = {}
 local nextKey = nil
+local lastHighlightSig = nil
+local lastTrackKey = nil
+local lastTrackPollAt = 0
+local TRACK_POLL_INTERVAL = 0.25
 
 local function isSecret(v)
   if issecretvalue then
@@ -1450,9 +1455,13 @@ local function eachViewerItem(viewer, fn)
   end
 end
 
+local BUTTON_CACHE_TTL = 2
+local ENUMERATE_EVERY = 15
+local lastEnumerateAt = 0
+
 local function actionButtons()
   local now = GetTime and GetTime() or 0
-  if #cachedButtons > 0 and (now - buttonsCachedAt) < 1 then
+  if #cachedButtons > 0 and (now - buttonsCachedAt) < BUTTON_CACHE_TTL then
     return cachedButtons
   end
   local list = {}
@@ -1473,7 +1482,9 @@ local function actionButtons()
       end)
     end
   end
-  if EnumerateFrames then
+  -- Full frame walk is expensive; only for odd bar addons, and rarely.
+  if EnumerateFrames and (now - lastEnumerateAt) >= ENUMERATE_EVERY then
+    lastEnumerateAt = now
     local frame = EnumerateFrames()
     local n = 0
     while frame and n < 8000 do
@@ -2052,18 +2063,40 @@ local function hideTracking()
       trackBox:Hide()
     end
   end
+  lastHighlightSig = nil
   updateTrackBorders(nil)
 end
 
+-- Updates the track reminder box. Returns the bar-highlight key (or nil) and
+-- the secret snap when the creature type is restricted.
 local function updateTracking(spec)
   if not trackEnabled() or not trackBox or not ns.Tracking or not ns.Tracking.Poll then
-    hideTracking()
-    return
+    if trackBox and not (trackEnabled() and trackUnlocked) then
+      trackBox:Hide()
+    elseif not trackEnabled() then
+      hideTracking()
+    end
+    return nil, nil
   end
   local snap = ns.Tracking.Poll(spec)
   if not snap or not snap.show then
-    hideTracking()
-    return
+    if trackUnlocked then
+      -- Keep ghost; clear bar marks via paintHighlights(nil).
+      for typeId = 1, 7 do
+        local cell = trackCells and trackCells[typeId]
+        if cell then
+          cell:SetAlpha(typeId == 1 and 0.45 or 0)
+          if cell.hotkey then
+            cell.hotkey:SetText("")
+            cell.hotkey:Hide()
+          end
+        end
+      end
+      if trackBox then trackBox:Show() end
+    elseif trackBox then
+      trackBox:Hide()
+    end
+    return nil, nil
   end
   local active = snap.tracked
   for typeId = 1, 7 do
@@ -2091,10 +2124,9 @@ local function updateTracking(spec)
   trackBox:Show()
   local key = shownTrackingKey(snap)
   if key then
-    updateTrackBorders(key)
-  else
-    applySecretMarks(snap)
+    return key, nil
   end
+  return nil, snap
 end
 
 local function spellOutOfRange(s, key)
@@ -2258,24 +2290,37 @@ local function classActive()
   return ns.isHunter or ns.isWarrior
 end
 
+local function hostileTargetUp()
+  if not UnitExists or not UnitExists("target") then return false end
+  if UnitIsDead and UnitIsDead("target") then return false end
+  if UnitIsDeadOrGhost and UnitIsDeadOrGhost("target") then return false end
+  if UnitCanAttack then
+    local ok, can = pcall(UnitCanAttack, "player", "target")
+    if ok and can == false then return false end
+  end
+  return true
+end
+
 local function shouldShow()
   if not classActive() then return false end
   if previewEnabled() then return true end
-  local s = State.Get()
-  return s.inCombat or s.hasHostileTarget
+  local s = State and State.Peek and State.Peek()
+  if s and s.inCombat then return true end
+  if s and s.hasHostileTarget then return true end
+  return hostileTargetUp()
 end
 
 local previewEpoch
 
 local function previewTimings()
-  local s = State.Get and State.Get() or nil
+  local s = State and State.Peek and State.Peek()
   local t = s and s.timings
   if t and t.gcd then return t end
   return Data.DEFAULTS
 end
 
 local function previewPlan()
-  local s = State.Get and State.Get() or nil
+  local s = State and State.Peek and State.Peek()
   if s and s.fury then return "fury" end
   if s and s.melee then return "melee" end
   if s and s.spec == "mm" then return "mm" end
@@ -2691,9 +2736,8 @@ local function furyPrepullHint(s)
   return nil
 end
 
-local function prepullHint()
-  local s = State.Get()
-  if s.inCombat or not s.hasHostileTarget then return nil end
+local function prepullHint(s)
+  if not s or s.inCombat or not s.hasHostileTarget then return nil end
   if s.fury then
     return furyPrepullHint(s)
   end
@@ -2719,6 +2763,14 @@ local function prepullHint()
   return nil
 end
 
+local function paintHighlights(trackKey)
+  local sig = tostring(pressKey) .. "\0" .. tostring(nextKey) .. "\0" .. tostring(trackKey)
+  if sig == lastHighlightSig then return end
+  lastHighlightSig = sig
+  lastTrackKey = trackKey
+  updateTrackBorders(trackKey)
+end
+
 function HUD.Refresh()
   if not root then return end
   if not shouldShow() then
@@ -2726,22 +2778,30 @@ function HUD.Refresh()
     hideNextAction()
     pressKey = nil
     nextKey = nil
+    lastHighlightSig = nil
     hideTracking()
     return
   end
-  if hudEnabled() then
+  local showHud = hudEnabled()
+  if showHud then
     root:Show()
   else
     root:Hide()
   end
 
   local now = GetTime()
-  local s = State.Get()
+  -- One sync for this tick (Evaluate). Avoid a second State.Get.
+  local needQueue = showHud and 2 or (highlightsEnabled() and 1 or 0)
+  local sug, queue, cds = State.Evaluate(now, needQueue)
+  local s = State.Peek and State.Peek() or State.Get()
+  local Priority = ns.Priority
+
   if previewEnabled() and not s.inCombat and not s.hasHostileTarget then
     pressKey = nil
     nextKey = nil
+    lastHighlightSig = nil
     hideTracking()
-    if hudEnabled() then
+    if showHud then
       previewPlaceholders(now)
     else
       local beat = previewSnapshot(now)
@@ -2749,11 +2809,9 @@ function HUD.Refresh()
     end
     return
   end
-  local sug, queue, cds = State.Evaluate(now)
-  local Priority = ns.Priority
 
   -- Pre-pull overrides main icon when out of combat.
-  local pre = prepullHint()
+  local pre = prepullHint(s)
   -- Action-bar rings: press (current) and next (queue). Waiting/amber HUD
   -- washes stay on the HUD icons; the spell shown during a cast is unmarked.
   pressKey = nil
@@ -2782,13 +2840,17 @@ function HUD.Refresh()
     else
       Priority.applyCast(sim, pre, now, now)
     end
-    queue = Priority.queue(sim, now + (sim.timings and sim.timings.gcd or 1.5), 2)
-    nextKey = queue and queue[1] and queue[1].key
-    for i = 1, 2 do
-      local q = queue and queue[i]
-      setQueueIcon(queueBtns[i], q and q.key, q and q.outOfRange, q and q.expiring, q and q.expiresIn, s, now)
+    if needQueue > 0 then
+      queue = Priority.queue(sim, now + (sim.timings and sim.timings.gcd or 1.5), needQueue)
     end
-    updateRangeLabel(s, { outOfRange = preOor })
+    nextKey = queue and queue[1] and queue[1].key
+    if showHud then
+      for i = 1, 2 do
+        local q = queue and queue[i]
+        setQueueIcon(queueBtns[i], q and q.key, q and q.outOfRange, q and q.expiring, q and q.expiresIn, s, now)
+      end
+      updateRangeLabel(s, { outOfRange = preOor })
+    end
     updateNextAction(pre, not preOor, now, now, preOor, false, nil, s, Data.SPELL_NAMES[pre])
   else
     local moveLabel = sug and MOVE_LABEL[sug.key]
@@ -2800,33 +2862,57 @@ function HUD.Refresh()
         prepullText:Hide()
       end
     end
+    if showHud then
+      if sug then
+        setIcon(mainBtn, sug.key, sug.ready, sug.readyAt, now, sug.outOfRange, sug.expiring, sug.expiresIn, s)
+      else
+        clearWashes(mainBtn)
+        mainBtn:Hide()
+      end
+      nextKey = queue and queue[2] and queue[2].key
+      for i = 1, 2 do
+        local q = queue and queue[i + 1]
+        setQueueIcon(queueBtns[i], q and q.key, q and q.outOfRange, q and q.expiring, q and q.expiresIn, s, now)
+      end
+      updateRangeLabel(s, sug)
+    else
+      nextKey = queue and queue[2] and queue[2].key
+    end
     if sug then
-      setIcon(mainBtn, sug.key, sug.ready, sug.readyAt, now, sug.outOfRange, sug.expiring, sug.expiresIn, s)
       updateNextAction(sug.key, sug.ready, sug.readyAt, now, sug.outOfRange, sug.expiring, sug.expiresIn, s, moveLabel)
     else
-      clearWashes(mainBtn)
-      mainBtn:Hide()
       updateNextAction(nil)
     end
-    nextKey = queue and queue[2] and queue[2].key
-    for i = 1, 2 do
-      local q = queue and queue[i + 1]
-      setQueueIcon(queueBtns[i], q and q.key, q and q.outOfRange, q and q.expiring, q and q.expiresIn, s, now)
+  end
+
+  if showHud then
+    local shown = cds and #cds or 0
+    if shown ~= cdShown then
+      layoutCooldownRow(shown)
+      cdShown = shown
     end
-    updateRangeLabel(s, sug)
+    for i = 1, #cdBtns do
+      setCooldownIcon(cdBtns[i], cds and cds[i], now)
+    end
+    updateStingOffHint(s)
   end
 
-  local shown = cds and #cds or 0
-  if shown ~= cdShown then
-    layoutCooldownRow(shown)
-    cdShown = shown
+  local trackKey, secretSnap = nil, nil
+  if now - lastTrackPollAt >= TRACK_POLL_INTERVAL or lastHighlightSig == nil then
+    lastTrackPollAt = now
+    trackKey, secretSnap = updateTracking(s.spec)
+    if secretSnap then
+      -- Secret creature type needs a fresh bar scan; bypass highlight cache.
+      lastHighlightSig = nil
+      lastTrackKey = nil
+      applySecretMarks(secretSnap)
+    else
+      paintHighlights(trackKey)
+    end
+  elseif highlightsEnabled() then
+    -- Press/next may have changed between track polls; reuse last track key.
+    paintHighlights(lastTrackKey)
   end
-  for i = 1, #cdBtns do
-    setCooldownIcon(cdBtns[i], cds and cds[i], now)
-  end
-
-  updateStingOffHint(s)
-  updateTracking(s.spec)
 end
 
 function HUD.SetLocked(lock)
@@ -3173,15 +3259,16 @@ function HUD.Init()
   nextFrame:Hide()
   applyNextActionMouse()
 
-  -- UIParent keeps the preview ticking when the plan HUD is hidden.
+  -- Light tick: swipe / CD number only. Heavy tick: evaluate + paint.
   local ticker = CreateFrame("Frame", nil, UIParent)
   local elapsed = 0
+  local REFRESH_INTERVAL = 0.2
   ticker:SetScript("OnUpdate", function(_, dt)
     updateActiveSweeps(GetTime())
     elapsed = elapsed + dt
-    if elapsed >= 0.1 then
+    if elapsed >= REFRESH_INTERVAL then
       elapsed = 0
-      if root:IsShown() or shouldShow() then
+      if root:IsShown() or nextFrame and nextFrame:IsShown() or shouldShow() then
         HUD.Refresh()
       end
     end
