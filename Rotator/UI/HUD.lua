@@ -69,6 +69,9 @@ local function db()
   if hud.nextCdNumber == nil then
     hud.nextCdNumber = true
   end
+  if hud.hudCdNumber == nil then
+    hud.hudCdNumber = true
+  end
   if type(hud.nextCdFont) ~= "string" then hud.nextCdFont = "game" end
   if type(hud.nextCdOutline) ~= "string" then hud.nextCdOutline = "thick" end
   if type(hud.nextCdColor) ~= "table" then
@@ -310,6 +313,12 @@ local function chromeStyle(kind)
     style.cdFontSize = clampCdFontSize(hud.nextCdFontSize, CD_FONT_SIZE_DEFAULT)
     style.cdOutline = pick(hud.nextCdOutline, OUTLINES, "thick")
     style.cdColor = copyColor(hud.nextCdColor, DEFAULT_CD_COLOR)
+  elseif kind == "hud" then
+    style.showCdNumber = hud.hudCdNumber ~= false
+    style.cdFont = "game"
+    style.cdFontSize = 24
+    style.cdOutline = "thick"
+    style.cdColor = copyColor(nil, DEFAULT_CD_COLOR)
   end
   return style
 end
@@ -446,12 +455,6 @@ local function applyBackdropBorder(btn, style)
   return true
 end
 
-local function skinInset(skin)
-  if skin == "classic" then return 4 end
-  if skin == "dark" then return 2 end
-  return 0
-end
-
 local function showSlotSkin(btn, skin)
   if not btn.slotBorder then return end
   local w = btn._iconSize or 36
@@ -498,13 +501,18 @@ local function placeHotkey(btn)
   end
 end
 
--- Next-action rem is a large centered countdown; plan HUD keeps a small bottom label.
+-- Next-action and the plan HUD icons (main + queue) use a large centered countdown.
+-- Other HUD labels (Sting expiry, cooldown-row tenths) stay small at the bottom.
 local function placeRem(btn)
   local fs = btn and btn.rem
   if not fs then return end
   fs:ClearAllPoints()
-  if btn._chromeKind == "next" then
-    local style = chromeStyle("next")
+  local onQueue = queueBtns and (btn == queueBtns[1] or btn == queueBtns[2])
+  local centered = btn._chromeKind == "next"
+    or (db().hudCdNumber ~= false and (btn == mainBtn or onQueue))
+  if centered then
+    local kind = btn._chromeKind == "next" and "next" or "hud"
+    local style = chromeStyle(kind)
     local color = style.cdColor or DEFAULT_CD_COLOR
     fs:SetPoint("CENTER", btn, "CENTER", 0, 0)
     fs:SetTextColor(color.r, color.g, color.b, color.a)
@@ -516,7 +524,12 @@ local function placeRem(btn)
     if style.cdFont ~= "game" and FONT_FILES[style.cdFont] then
       path = FONT_FILES[style.cdFont]
     end
-    local size = clampCdFontSize(style.cdFontSize, CD_FONT_SIZE_DEFAULT)
+    local fallback = kind == "next" and CD_FONT_SIZE_DEFAULT or 24
+    local size = clampCdFontSize(style.cdFontSize, fallback)
+    if kind == "hud" then
+      local icon = btn._iconSize or 64
+      size = math.max(16, math.floor(icon * 0.38 + 0.5))
+    end
     local outline = ""
     if style.cdOutline == "none" then
       outline = ""
@@ -542,6 +555,9 @@ local function placeRem(btn)
   else
     fs:SetPoint("BOTTOM", btn, "BOTTOM", 0, 2)
     fs:SetTextColor(1, 0.85, 0.3)
+    if fs.SetFontObject then
+      pcall(fs.SetFontObject, fs, "NumberFontNormal")
+    end
   end
 end
 
@@ -611,7 +627,9 @@ end
 local function applyIconChrome(btn)
   if not btn then return end
   local style = chromeStyle(btn._chromeKind)
-  local inset = skinInset(style.skin) + (style.border and style.size or 0)
+  -- Icon art fills the button. Slot frames sit on the edge; shrinking the
+  -- art left a see-through gap between the icon and the frame.
+  local inset = 0
   local borderColor = style.skin == "dark" and { r = 0.05, g = 0.05, b = 0.05, a = 1 } or style.color
 
   if btn.tex and btn.tex.SetTexCoord then
@@ -925,15 +943,19 @@ local function spellCooldownReadyAt(key, now)
   return nil
 end
 
--- Large centered countdown only while the next press's spell is on cooldown.
+-- Large centered countdown only while the press's spell is on cooldown.
 -- Cast time and GCD waits still get swipe/sweep, but not this number.
 local function updateIconCdNumber(btn, now)
   if not btn or not btn.rem then return end
-  if btn._chromeKind ~= "next" or not nextCdNumberEnabled() then
+  local onQueue = queueBtns and (btn == queueBtns[1] or btn == queueBtns[2])
+  local cdNumberOn = (btn._chromeKind == "next" and nextCdNumberEnabled())
+    or (db().hudCdNumber ~= false and (btn == mainBtn or onQueue))
+  if not cdNumberOn then
     if btn._cdNumber then
       btn.rem:SetText("")
       btn.rem:Hide()
       btn._cdNumber = nil
+      placeRem(btn)
     end
     return
   end
@@ -945,6 +967,7 @@ local function updateIconCdNumber(btn, now)
       btn.rem:SetText("")
       btn.rem:Hide()
       btn._cdNumber = nil
+      placeRem(btn)
     end
     return
   end
@@ -953,9 +976,11 @@ local function updateIconCdNumber(btn, now)
     btn.rem:SetText("")
     btn.rem:Hide()
     btn._cdNumber = nil
+    placeRem(btn)
     return
   end
   btn._cdNumber = true
+  placeRem(btn)
   btn.rem:SetText(text)
   btn.rem:Show()
 end
@@ -967,7 +992,8 @@ local function updateActiveSweeps(now)
       if btn._cdReadyAt then
         updateSweep(btn, now)
       end
-      if btn._chromeKind == "next" then
+      if btn._chromeKind == "next" or btn == mainBtn
+          or (queueBtns and (btn == queueBtns[1] or btn == queueBtns[2])) then
         updateIconCdNumber(btn, now)
       end
     end
@@ -1098,6 +1124,7 @@ local function setQueueIcon(btn, key, outOfRange, expiring, expiresIn, state, no
   btn.dim:Show()
   btn.dim:SetColorTexture(0, 0, 0, (outOfRange or oom) and 0.15 or 0.25)
   setWashes(btn, outOfRange, oom, expiring, rem)
+  updateIconCdNumber(btn, now)
 end
 
 -- One cell wide. A secret creature-type id can be handed to the bar, which
@@ -2375,7 +2402,6 @@ local function previewSnapshot(now)
   local stingDur = t.sting_duration or 15
   local hawkLife = t.hawk_lifetime or 18
   local hawkMargin = t.hawk_margin or 1
-  local hawkRefresh = t.hawk_refresh or 6
 
   local gcdUntil = previewEpoch
   local castUntil = previewEpoch
@@ -2570,13 +2596,6 @@ local function previewSnapshot(now)
     expiring = true
     expiresIn = left
     readyAt = now
-  elseif plan == "bm" or plan == "melee" then
-    local hawkLeft = hawkUntil - now
-    if key == "hawk" and hawkLeft > hawkMargin and hawkLeft <= hawkRefresh then
-      expiring = true
-      expiresIn = hawkLeft
-      readyAt = now
-    end
   end
   local ready = (not expiring) and readyAt <= now + 0.05 and not (castingKey and castUntil > now)
   if castingKey and castUntil > now and readyAt <= castUntil + 0.05 and not expiring then
@@ -2998,6 +3017,31 @@ function HUD.NextCdNumberShown()
   return nextCdNumberEnabled()
 end
 
+function HUD.SetHudCdNumber(on)
+  db().hudCdNumber = on and true or false
+  local now = GetTime()
+  local function refresh(btn)
+    if not btn then return end
+    if on then
+      updateIconCdNumber(btn, now)
+    elseif btn._cdNumber and btn.rem then
+      btn.rem:SetText("")
+      btn.rem:Hide()
+      btn._cdNumber = nil
+      placeRem(btn)
+    end
+  end
+  refresh(mainBtn)
+  if queueBtns then
+    refresh(queueBtns[1])
+    refresh(queueBtns[2])
+  end
+end
+
+function HUD.HudCdNumberShown()
+  return db().hudCdNumber ~= false
+end
+
 function HUD.SetShowHud(on)
   db().showHud = on and true or false
   HUD.Refresh()
@@ -3054,6 +3098,7 @@ function HUD.GetIconChrome(kind, field)
     return "swipe"
   end
   if field == "cdNumber" then
+    if kind == "hud" then return hud.hudCdNumber ~= false end
     return hud.nextCdNumber ~= false
   end
   if field == "cdFont" then
@@ -3104,14 +3149,18 @@ function HUD.SetIconChrome(kind, field, value)
   elseif field == "cdAnim" then
     hud[prefix .. "CdAnim"] = value == "sweep" and "sweep" or "swipe"
   elseif field == "cdNumber" then
-    hud.nextCdNumber = value and true or false
-    if nextBtn then
-      if value then
-        updateIconCdNumber(nextBtn, GetTime())
-      elseif nextBtn._cdNumber and nextBtn.rem then
-        nextBtn.rem:SetText("")
-        nextBtn.rem:Hide()
-        nextBtn._cdNumber = nil
+    if kind == "hud" then
+      HUD.SetHudCdNumber(value and true or false)
+    else
+      hud.nextCdNumber = value and true or false
+      if nextBtn then
+        if value then
+          updateIconCdNumber(nextBtn, GetTime())
+        elseif nextBtn._cdNumber and nextBtn.rem then
+          nextBtn.rem:SetText("")
+          nextBtn.rem:Hide()
+          nextBtn._cdNumber = nil
+        end
       end
     end
   elseif field == "cdFont" then

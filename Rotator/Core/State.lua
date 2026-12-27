@@ -837,6 +837,10 @@ local function refreshSniperRange(now)
 end
 
 local function refreshTrueshot()
+  -- Another hunter's Trueshot can show on the tracked bar. Read it only
+  -- out of combat; in combat the last out-of-combat result is left alone
+  -- and the priority ignores Trueshot.
+  if state.inCombat then return end
   -- Trueshot Aura is a tracked bar.
   local tracked = trackedAura(SPELLS.TRUESHOT)
   if tracked ~= nil then

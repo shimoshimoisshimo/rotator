@@ -27,7 +27,7 @@ Tracked Buffs works the same way. Rotator only needs the bar's on/off state.
 | Rapid Fire | Whether the attack-speed buff is up. Aimed Shot and Sniper Shot use the shorter cast only while this is up. |
 | Sniper Shot | The range buff after Sniper Shot lands. For 10 seconds the next 3 shots reach 45 yd. Rotator will not suggest a boosted shot if that buff would expire before it goes off. |
 | Aspect of the Hawk | Pre-pull skips Aspect when it is already on you. |
-| Trueshot Aura | Beast Mastery skips Trueshot while it is already up. |
+| Trueshot Aura | Checked only out of combat. Beast Mastery skips Trueshot while it is already up, including from another hunter. In combat it is ignored. |
 | Expose Prey | Survival Melee. The buff that opens Mongoose Bite. |
 | Defensive State | Survival Melee. The buff you get after you dodge; it also opens Mongoose Bite. |
 | Strider Kick | Survival Melee. The speed buff. While it is up and Serpent Sting is down, Rotator says **BACK OUT FOR STING**. |
@@ -100,7 +100,7 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 
 **Survival Melee** is used when Survival has strictly the most points (`/rotator mode melee` or `ranged` overrides this). Otherwise **Marksmanship** is used when that tree has strictly the most points, and every other spread uses **Beast Mastery**.
 
-Amber means the spell is coming and you should not press it yet. Serpent Sting goes amber in the last ~2 seconds so the last tick is not clipped; press when the amber clears. The same countdown is used for an early Summon Hawk. Hunter's Mark and Serpent Sting are skipped for the rest of the fight after that target's combat text says Immune.
+Amber means the spell is coming and you should not press it yet. Serpent Sting goes amber in the last ~2 seconds so the last tick is not clipped; press when the amber clears. Hunter's Mark and Serpent Sting are skipped for the rest of the fight after that target's combat text says Immune.
 
 Marksmanship and Beast Mastery start a ready shot even if a higher spell comes off cooldown during the cast. While Rapid Fire is up, Aimed Shot (~2.0s → ~1.43s) and Sniper Shot (~4.0s → ~2.86s) use that shorter cast. The global cooldown stays 1.5s.
 
@@ -108,13 +108,12 @@ Rapid Fire and Elune's Light stay on the cooldown row. They are not part of eith
 
 ### Beast Mastery
 
-1. Trueshot Aura, if you know it and it is down.
-2. Hunter's Mark, if it is not on the current target.
-3. Serpent Sting — keep it up, but don't clip it.
-4. Summon Hawk and Arcane Shot share one cooldown. Arcane Shot while both hawks have more than 6 seconds left. Inside that window Summon Hawk shows early in amber and becomes the press in the last second. A missing hawk is the press immediately.
-5. Aimed Shot, as soon as it is ready when nothing above can be pressed now.
+1. Hunter's Mark, if it is not on the current target.
+2. Serpent Sting — keep it up, but don't clip it.
+3. Summon Hawk and Arcane Shot share one cooldown. Summon Hawk when a hawk is missing or in its last second. Otherwise Arcane Shot as soon as it is ready. A ready Arcane Shot is not held for a hawk that is not due yet.
+4. Aimed Shot, as soon as it is ready when nothing above can be pressed now.
 
-Hawk and Arcane Shot keep the refresh timing above, so a hawk that is due now is still the press. Aimed Shot starts when it is ready, even if Serpent Sting or a hawk comes due during the cast.
+A hawk that is due now is still the press. Aimed Shot starts when it is ready, even if Serpent Sting or a hawk comes due during the cast.
 
 Hawks are tracked from your Summon Hawk casts and the game's totem-slot events (same approach as HawkTimer). HawkTimer can keep running for hawk bars; Rotator does not draw those bars.
 
@@ -179,7 +178,7 @@ A ready shot is not held back because a higher one comes off cooldown during the
 
 **Range / dead zone:** Forever uses the vanilla hunter rule. Arcane Shot, Aimed Shot, and Serpent Sting need 8–35 yd (Auto Shot window). Sniper Shot reaches 45 yd. After Sniper Shot lands, the next 3 shots also reach 45 yd for 10 seconds. A boosted shot is left out if that buff would expire before it goes off. Hunter's Mark, Summon Hawk, and Aspects have no minimum range — only a max. In the dead zone or melee, Rotator prefers Hawk/Mark over deadzone shots. `/rotator range` prints what the client reports.
 
-Hunter's Mark, Serpent Sting, Rapid Fire, Sniper Shot's range buff, Aspect of the Hawk, and Trueshot Aura are read from the Cooldown Manager. The setup is in [Cooldown Manager](#cooldown-manager).
+Hunter's Mark, Serpent Sting, Rapid Fire, Sniper Shot's range buff, and Aspect of the Hawk are read from the Cooldown Manager. Trueshot Aura is read the same way, but only out of combat. The setup is in [Cooldown Manager](#cooldown-manager).
 
 ## Calibration
 
@@ -203,7 +202,8 @@ Cast each tracked spell once **out of combat** (any hostile target is fine) so R
 - Racial, potion, and pet attack are not shown. Tip: put `/petattack` on your Serpent Sting or Summon Hawk macro.
 - Fury: if combat hides rage, Heroic Strike dumps and weave caps cannot use the APL numbers. `/rotator fury` prints whether rage was readable.
 - Fury: Sunder stacks from another warrior, and Expose Armor, are only skipped when the client lets Rotator see them.
-- Fury: Battle Shout from another warrior is the same problem as Trueshot — a tracked bar usually means your own shout.
+- Fury: Battle Shout from another warrior can light the tracked bar. Rotator treats that bar as your own shout.
+- Trueshot Aura from another hunter is checked only out of combat. In combat it is ignored.
 - Fury: Windfury Totem that cannot be read skips Hamstring rather than weaving it blind.
 - Fury: fight length is unknown, so Bloodrage uses the rage rule and skips the sim's remaining-time checks.
 

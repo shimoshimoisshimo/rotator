@@ -888,9 +888,10 @@ function Options.Init()
     dropdown(prefix .. "Skin", "Skin", "flat", "skin", skinOptions, "Classic and Blizzard use the action-button frame. Flat is the plain icon. Dark adds a dark slot.")
     dropdown(prefix .. "BarBorder", "Border", "none", "barBorder", barBorderOptions, "Normal, thin, or no border around the icons.")
     dropdown(prefix .. "CdAnim", "Cooldown animation", "sweep", "cdAnim", cdAnimOptions, "Sweep is the clockwise clock reveal. Swipe is a vertical shade that clears from the bottom up.")
-    if kind == "next" then
+    if kind == "next" or kind == "hud" then
       local cdNumberSetting = Settings.RegisterProxySetting(
-        cat, "Rotator_NextCdNumber", varTypeBool(), "Cooldown number", defaultTrue(),
+        cat, kind == "next" and "Rotator_NextCdNumber" or "Rotator_HudCdNumber",
+        varTypeBool(), "Cooldown number", defaultTrue(),
         function() return getChromeChoice(kind, "cdNumber", true) end,
         function(value) setChromeChoice(kind, "cdNumber", value and true or false) end
       )
@@ -899,6 +900,8 @@ function Options.Init()
         "Large countdown in the middle of the icon while that spell is on cooldown. "
           .. "Swipe or sweep still draws underneath."
       )
+    end
+    if kind == "next" then
       dropdown(prefix .. "CdFont", "Cooldown font", "game", "cdFont", fontOptions, "Font for the cooldown countdown.")
       local cdSizeSetting = Settings.RegisterProxySetting(
         cat, prefix .. "CdFontSize", varTypeNumber(), "Cooldown size", 36,
