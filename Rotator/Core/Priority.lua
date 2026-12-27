@@ -504,22 +504,43 @@ local function debuffExpiring(state, key, now, refreshWithin)
   return false, rem
 end
 
---- Hawks with more than hawk_margin left. A hawk inside that last second is due.
-local function hawksUp(state, now)
-  local margin = timings(state).hawk_margin or 1
-  local alive = 0
+--- alive = hawks still past the press point; covered = hawks with at least hawk_refresh left.
+-- soonest is seconds until the next press, for a hawk already inside the window.
+local function hawkWindows(state, now)
+  local t = timings(state)
+  local margin = t.hawk_margin or 1
+  local refresh = t.hawk_refresh or 5.4
+  local alive, covered, soonest = 0, 0, nil
   local hawks = state.hawks or {}
   for i = 1, 2 do
     local h = hawks[i]
-    if h and h.exp and (h.exp - now) > margin then
-      alive = alive + 1
+    if h and h.exp then
+      local rem = h.exp - now
+      if rem >= margin then
+        alive = alive + 1
+        if rem >= refresh then
+          covered = covered + 1
+        else
+          local untilPress = rem - margin
+          if untilPress > 0 and (not soonest or untilPress < soonest) then
+            soonest = untilPress
+          end
+        end
+      end
     end
   end
+  return alive, covered, soonest
+end
+
+local function hawksUp(state, now)
+  local alive = hawkWindows(state, now)
   return alive
 end
 
---- Hawk refresh is no longer previewed early. Kept so the HUD can ask.
+--- Seconds until an amber hawk becomes the press, or nil when it is not previewing.
 function Priority.hawkExpiresIn(state, now)
+  local alive, covered, soonest = hawkWindows(state, now or 0)
+  if alive >= 2 and covered < 2 then return soonest end
   return nil
 end
 
@@ -645,13 +666,19 @@ local function spellInRange(state, key)
   return v and true or false
 end
 
---- Shared slot. Hawk when fewer than two hawks are still up, or Arcane cannot
--- be shot. A ready Arcane is not held for a hawk that is not due yet.
+--- Shared slot, plus amber seconds when Hawk is only an early preview.
+-- Preview is nil for a real Hawk press or for Arcane.
+-- Any hawk under hawk_refresh shows Hawk so the refresh is not clipped.
 local function sharedChoice(state, now)
-  if hawksUp(state, now) < 2 then
+  local alive, covered, soonest = hawkWindows(state, now)
+  if alive < 2 then
     return SPELLS.HAWK, nil
   end
-  -- Two hawks up → Arcane, unless Arcane is deadzone/OOR (Hawk has no min range).
+  -- Both still past the press point, but one has less than hawk_refresh left.
+  if covered < 2 then
+    return SPELLS.HAWK, soonest
+  end
+  -- Two hawks covered → Arcane, unless Arcane is deadzone/OOR (Hawk has no min range).
   if not spellInRange(state, SPELLS.ARCANE) and state.hasHawk ~= false then
     return SPELLS.HAWK, nil
   end
@@ -799,6 +826,14 @@ function Priority.evaluate(state, now)
         follow.expiring = expiring
         follow.expiresIn = (rem and rem > 0) and rem or nil
         if expiring then follow.ready = false; follow.wait = true end
+      elseif follow.key == SPELLS.HAWK then
+        local rem = Priority.hawkExpiresIn(state, now)
+        if rem then
+          follow.expiring = true
+          follow.expiresIn = rem
+          follow.ready = false
+          follow.wait = true
+        end
       end
       return follow
     end
@@ -1433,15 +1468,19 @@ function Priority.evaluateAt(state, now)
     end
   end
 
-  -- Shared hawk / arcane. Refresh a hawk that is missing or in its last second.
-  -- Do not hold Arcane, or a ready Aimed, for a hawk that is not due yet.
-  local shared = sharedChoice(state, now)
+  -- Shared hawk / arcane. A hawk under 5.4s is shown so the refresh is not clipped.
+  -- The press itself waits until the last second. Aimed does not start in that window.
+  local shared, preview = sharedChoice(state, now)
   if (shared == SPELLS.HAWK and state.hasHawk ~= false) or (shared == SPELLS.ARCANE and state.hasArcane ~= false) then
-    add(shared)
+    if preview then
+      add(shared, { expiring = true, expiresIn = preview })
+    else
+      add(shared)
+    end
   end
 
-  -- Aimed starts as soon as it is ready when nothing above can be pressed now.
-  if state.hasAimed ~= false then
+  -- Aimed starts as soon as it is ready when no hawk refresh is being held.
+  if state.hasAimed ~= false and not preview then
     add(SPELLS.AIMED)
   end
 

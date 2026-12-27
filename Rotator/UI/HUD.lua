@@ -2402,6 +2402,7 @@ local function previewSnapshot(now)
   local stingDur = t.sting_duration or 15
   local hawkLife = t.hawk_lifetime or 18
   local hawkMargin = t.hawk_margin or 1
+  local hawkRefresh = t.hawk_refresh or 5.4
 
   local gcdUntil = previewEpoch
   local castUntil = previewEpoch
@@ -2458,6 +2459,12 @@ local function previewSnapshot(now)
     end
     if stingGone then return "sting" end
     if plan == "bm" then
+      local hawkLeft = hawkUntil - at
+      -- A hawk under 5.4s is shown, and shots wait, so the refresh is not clipped.
+      if hawkUntil > at and hawkLeft < hawkRefresh then
+        if hawkLeft <= hawkMargin and cdAt("hawk", at) <= at + 0.05 then return "hawk" end
+        return nil
+      end
       if hawkUntil <= at + hawkMargin and cdAt("hawk", at) <= at + 0.05 then return "hawk" end
       if cdAt("arcane", at) <= at + 0.05 then return "arcane" end
     else
@@ -2578,6 +2585,9 @@ local function previewSnapshot(now)
       if cand == "hawk" and hawkUntil > evalAt + hawkMargin then
         when = math.max(when, hawkUntil - hawkMargin)
       end
+      if plan == "bm" and (cand == "arcane" or cand == "aimed") and hawkUntil > evalAt and (hawkUntil - evalAt) < hawkRefresh then
+        when = math.max(when, hawkUntil - hawkMargin)
+      end
       if not bestAt or when < bestAt - 0.001 then
         best, bestAt = cand, when
       end
@@ -2596,6 +2606,13 @@ local function previewSnapshot(now)
     expiring = true
     expiresIn = left
     readyAt = now
+  elseif plan == "bm" then
+    local hawkLeft = hawkUntil - now
+    if key == "hawk" and hawkLeft > hawkMargin and hawkLeft < hawkRefresh then
+      expiring = true
+      expiresIn = hawkLeft - hawkMargin
+      readyAt = now
+    end
   end
   local ready = (not expiring) and readyAt <= now + 0.05 and not (castingKey and castUntil > now)
   if castingKey and castUntil > now and readyAt <= castUntil + 0.05 and not expiring then

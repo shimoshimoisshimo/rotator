@@ -100,7 +100,7 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 
 **Survival Melee** is used when Survival has strictly the most points (`/rotator mode melee` or `ranged` overrides this). Otherwise **Marksmanship** is used when that tree has strictly the most points, and every other spread uses **Beast Mastery**.
 
-Amber means the spell is coming and you should not press it yet. Serpent Sting goes amber in the last ~2 seconds so the last tick is not clipped; press when the amber clears. Hunter's Mark and Serpent Sting are skipped for the rest of the fight after that target's combat text says Immune.
+Amber means the spell is coming and you should not press it yet. Serpent Sting goes amber in the last ~2 seconds so the last tick is not clipped; press when the amber clears. The same countdown is used for Summon Hawk once a hawk has less than 5.4 seconds left. Hunter's Mark and Serpent Sting are skipped for the rest of the fight after that target's combat text says Immune.
 
 Marksmanship and Beast Mastery start a ready shot even if a higher spell comes off cooldown during the cast. While Rapid Fire is up, Aimed Shot (~2.0s → ~1.43s) and Sniper Shot (~4.0s → ~2.86s) use that shorter cast. The global cooldown stays 1.5s.
 
@@ -110,10 +110,10 @@ Rapid Fire and Elune's Light stay on the cooldown row. They are not part of eith
 
 1. Hunter's Mark, if it is not on the current target.
 2. Serpent Sting — keep it up, but don't clip it.
-3. Summon Hawk and Arcane Shot share one cooldown. Summon Hawk when a hawk is missing or in its last second. Otherwise Arcane Shot as soon as it is ready. A ready Arcane Shot is not held for a hawk that is not due yet.
+3. Summon Hawk and Arcane Shot share one cooldown. If any hawk has less than 5.4 seconds left, Summon Hawk is shown. The press waits until the last second. A missing hawk is the press immediately. Otherwise Arcane Shot as soon as it is ready.
 4. Aimed Shot, as soon as it is ready when nothing above can be pressed now.
 
-A hawk that is due now is still the press. Aimed Shot starts when it is ready, even if Serpent Sting or a hawk comes due during the cast.
+A hawk under 5.4 seconds stays the suggestion so the refresh is not clipped. Aimed Shot starts when it is ready and no hawk is inside that window, even if Serpent Sting comes due during the cast.
 
 Hawks are tracked from your Summon Hawk casts and the game's totem-slot events (same approach as HawkTimer). HawkTimer can keep running for hawk bars; Rotator does not draw those bars.
 

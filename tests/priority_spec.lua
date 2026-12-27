@@ -107,7 +107,7 @@ do
     end
     if now > 60 then break end
   end
-  -- First three shared presses: hawk, hawk, arcane (both hawks still up at the third tick)
+  -- First three shared presses: hawk, hawk, arcane (both hawks still have 5.4s or more)
   assert_eq(shared[1], S.HAWK, "rhythm hawk 1")
   assert_eq(shared[2], S.HAWK, "rhythm hawk 2")
   assert_eq(shared[3], S.ARCANE, "rhythm arcane")
@@ -398,8 +398,8 @@ do
   assert_eq(sug.key, S.HAWK, "shoot=false blocks arcane/aimed")
 end
 
--- 14) Two hawks up: Arcane is not held for a hawk that is not due yet.
--- The hawk press waits until the last second, and a due hawk still beats Aimed.
+-- 14) A hawk under 5.4s is shown so the refresh is not clipped.
+-- The press waits until the last second. Arcane and Aimed wait with it.
 do
   local state = fresh()
   Priority.applyCast(state, S.MARK, 0, 0)
@@ -411,29 +411,28 @@ do
   state.lastShared = 6
   state.lastCast[S.AIMED] = 99
   state.debuffs.boss.sting = 999
-  -- At t=12.5 older hawk has 5.5s left. Arcane is ready, so it is the press.
+  -- At t=12.5 older hawk has 5.5s left, still outside the 5.4s window.
   local sug = Priority.evaluate(state, 12.5)
-  assert_eq(sug.key, S.ARCANE, "arcane is not held while a hawk still has time")
-  assert_eq(sug.ready, true, "arcane is press-now before the hawk is due")
-  assert_eq(sug.expiring, false, "upcoming hawk does not replace arcane")
-  -- Both shots ready together: Arcane stays ahead of Aimed.
+  assert_eq(sug.key, S.ARCANE, "arcane is allowed while both hawks have 5.4s or more")
+  assert_eq(sug.ready, true, "arcane is press-now outside the hawk window")
+  -- At t=12.7 older hawk has 5.3s left → show hawk, press in 4.3s.
+  sug = Priority.evaluate(state, 12.7)
+  assert_eq(sug.key, S.HAWK, "hawk under 5.4s is shown")
+  assert_eq(sug.expiring, true, "early hawk is amber")
+  assert_eq(sug.ready, false, "amber hawk is not press-now")
+  assert_eq(math.abs((sug.expiresIn or 0) - 4.3) < 0.05, true, "amber counts down to the press")
+  -- Ready Aimed and Arcane do not replace that hawk.
   state.lastCast[S.AIMED] = nil
-  sug = Priority.evaluate(state, 12.5)
-  assert_eq(sug.key, S.ARCANE, "arcane beats aimed when both come off cooldown together")
-  assert_eq(sug.ready, true, "that arcane is press-now")
-  -- Arcane cooling, Aimed ready: Aimed starts. The later hawk does not hold it.
-  state.lastShared = 10
-  sug = Priority.evaluate(state, 15.5)
-  assert_eq(sug.key, S.AIMED, "aimed starts while the hawk press is still upcoming")
-  assert_eq(sug.ready, true, "aimed is press-now before the hawk press")
+  sug = Priority.evaluate(state, 12.7)
+  assert_eq(sug.key, S.HAWK, "hawk under 5.4s beats ready aimed and arcane")
+  assert_eq(sug.expiring, true, "shown hawk stays amber until the press")
   -- At t=17.2 older hawk has 0.8s left → real press.
   state.lastCast[S.AIMED] = 99
   state.lastShared = 11
   sug = Priority.evaluate(state, 17.2)
   assert_eq(sug.key, S.HAWK, "hawk in the last second is the press")
-  assert_eq(sug.expiring, false, "due hawk is not a preview")
+  assert_eq(sug.expiring, false, "last second is not amber")
   assert_eq(sug.ready, true, "last second hawk is press-now")
-  -- Aimed ready does not beat a hawk that is due now.
   state.lastCast[S.AIMED] = nil
   sug = Priority.evaluate(state, 17.2)
   assert_eq(sug.key, S.HAWK, "due hawk beats ready aimed")
@@ -598,11 +597,11 @@ do
   state.lastShared = nil
   state.lastCast[S.AIMED] = nil
   local now = 10
-  -- Hawks have 8s and 14s left. Arcane, then Aimed. Arcane is back before the hawk is due.
+  -- Hawks have 8s and 14s left. Arcane fits, then Aimed. After Aimed lands the older hawk is under 5.4s.
   local q = Priority.queue(state, now, 2)
   assert_eq(q[1] and q[1].key, S.ARCANE, "plan 1 arcane")
   assert_eq(q[2] and q[2].key, S.AIMED, "plan 2 aimed")
-  assert_eq(q[3] and q[3].key, S.ARCANE, "plan 3 arcane, hawk is not due yet")
+  assert_eq(q[3] and q[3].key, S.HAWK, "plan 3 hawk once a hawk is under 5.4s")
   local sim = Priority.copyTable(state)
   local t = now
   for i = 1, 2 do
