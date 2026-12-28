@@ -103,7 +103,7 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 
 Amber means the spell is coming and you should not press it yet. Serpent Sting goes amber in the last ~2 seconds so the last tick is not clipped; press when the amber clears. The same countdown is used for Summon Hawk once a hawk has less than 5.4 seconds left. Hunter's Mark and Serpent Sting are skipped for the rest of the fight after that target's combat text says Immune.
 
-Marksmanship and Beast Mastery start a ready shot even if a higher spell comes off cooldown during the cast. While Rapid Fire is up, Aimed Shot (~2.0s → ~1.43s) and Sniper Shot (~4.0s → ~2.86s) use that shorter cast. The global cooldown stays 1.5s.
+Marksmanship and Beast Mastery start a ready shot even if a higher spell comes off cooldown during the cast, except Aimed Shot waits when Arcane Shot will be ready before that Aimed cast would finish. The Aimed cast would otherwise delay Arcane Shot. While Rapid Fire is up, Aimed Shot (~2.0s → ~1.43s) and Sniper Shot (~4.0s → ~2.86s) use that shorter cast. The global cooldown stays 1.5s.
 
 Rapid Fire and Elune's Light stay on the cooldown row. They are not part of either list.
 
@@ -114,7 +114,7 @@ Rapid Fire and Elune's Light stay on the cooldown row. They are not part of eith
 3. Summon Hawk and Arcane Shot share one cooldown. If any hawk has less than 5.4 seconds left, Summon Hawk is shown. The press waits until the last second. A missing hawk is the press immediately. Otherwise Arcane Shot as soon as it is ready.
 4. Aimed Shot, as soon as it is ready when nothing above can be pressed now.
 
-A hawk under 5.4 seconds stays the suggestion so the refresh is not clipped. Aimed Shot starts when it is ready and no hawk is inside that window, even if Serpent Sting comes due during the cast.
+A hawk under 5.4 seconds stays the suggestion so the refresh is not clipped. Aimed Shot starts when it is ready and no hawk is inside that window, even if Serpent Sting comes due during the cast. If Arcane Shot comes back before the Aimed cast would finish, Arcane Shot is suggested instead.
 
 Hawks are tracked from your Summon Hawk casts and the game's totem-slot events (same approach as HawkTimer). HawkTimer can keep running for hawk bars; Rotator does not draw those bars.
 
@@ -175,7 +175,7 @@ In-combat order from the wowsims Forever Turret rotation. Cooldowns and pre-pull
 4. Aimed Shot.
 5. Sniper Shot, as soon as it is ready when nothing above can be pressed now.
 
-A ready shot is not held back because a higher one comes off cooldown during the cast. Aimed Shot and Multi-Shot share a cooldown, so either press locks both. Multi-Shot is not in this list.
+Aimed Shot waits when Arcane Shot will be ready before the Aimed cast would finish, because that cast would delay Arcane Shot. Sniper Shot is not held back because Arcane Shot or Aimed Shot comes off cooldown during the cast. Aimed Shot and Multi-Shot share a cooldown, so either press locks both. Multi-Shot is not in this list.
 
 **Range / dead zone:** Forever uses the vanilla hunter rule. Arcane Shot, Aimed Shot, and Serpent Sting need 8–35 yd (Auto Shot window). Sniper Shot reaches 45 yd. After Sniper Shot lands, the next 3 shots also reach 45 yd for 10 seconds. A boosted shot is left out if that buff would expire before it goes off. Hunter's Mark, Summon Hawk, and Aspects have no minimum range — only a max. In the dead zone or melee, Rotator prefers Hawk/Mark over deadzone shots. `/rotator range` prints what the client reports.
 

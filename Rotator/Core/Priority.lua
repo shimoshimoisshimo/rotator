@@ -736,6 +736,28 @@ isCastTime = function(key)
   return key == SPELLS.AIMED or key == SPELLS.SNIPER
 end
 
+--- Aimed Shot's cast occupies the player, so starting it while Arcane Shot is
+-- about to come up delays Arcane. Drop Aimed when Arcane can be cast before
+-- that Aimed cast would finish.
+local function holdAimedForArcane(state, now, candidates)
+  if state.hasArcane == false or state.hasAimed == false then return end
+  if not spellInRange(state, SPELLS.ARCANE) or not spellInRange(state, SPELLS.AIMED) then return end
+  local arcaneListed = false
+  for i = 1, #candidates do
+    if candidates[i].key == SPELLS.ARCANE then arcaneListed = true end
+  end
+  if not arcaneListed then return end
+  local aimedStart = spellReadyTime(state, SPELLS.AIMED, now)
+  local arcaneStart = spellReadyTime(state, SPELLS.ARCANE, now)
+  local cast = castLength(state, SPELLS.AIMED, aimedStart) or 2
+  if arcaneStart >= aimedStart + cast - 0.0001 then return end
+  for i = #candidates, 1, -1 do
+    if candidates[i].key == SPELLS.AIMED then
+      table.remove(candidates, i)
+    end
+  end
+end
+
 -- When this spell stops occupying the player if started at the earliest legal moment.
 -- Includes the global cooldown and the spell's own cooldown, then the longer of
 -- the cast and the GCD. A hasted Aimed Shot can end before the GCD does.
@@ -1012,6 +1034,7 @@ local function evaluateMarksmanAt(state, now)
   if state.hasSniper == true then
     add(SPELLS.SNIPER)
   end
+  holdAimedForArcane(state, now, candidates)
 
   if #candidates == 0 then
     local options = {
@@ -1523,6 +1546,9 @@ function Priority.evaluateAt(state, now)
   -- Aimed starts as soon as it is ready when no hawk refresh is being held.
   if state.hasAimed ~= false and not preview then
     add(SPELLS.AIMED)
+  end
+  if not preview then
+    holdAimedForArcane(state, now, candidates)
   end
 
   -- No shot is in the list. Show the next sting or hawk refresh.

@@ -673,7 +673,8 @@ do
   assert_eq(q[1].key ~= S.HAWK and q[2].key ~= S.HAWK, true, "mm plan has no hawk")
 end
 
--- 25) Aimed starts as soon as it is ready, even if Arcane comes back mid-cast
+-- 25) Aimed waits when Arcane comes back before the Aimed cast would finish.
+-- If Arcane stays down for the whole cast, Aimed still starts.
 do
   local state = marksman()
   Priority.applyCast(state, S.MARK, 0, 0)
@@ -687,8 +688,34 @@ do
   local sug = Priority.evaluate(state, 0)
   assert_eq(sug.key, S.AIMED, "mm aimed while arcane cd outlasts the cast")
   sug = Priority.evaluate(state, 4.5) -- arcane at 6, aimed would finish at 6.5
-  assert_eq(sug.key, S.AIMED, "mm aimed does not wait for a later arcane")
-  assert_eq(sug.ready, true, "aimed is press-now while arcane is still cooling")
+  assert_eq(sug.key, S.ARCANE, "mm aimed waits when arcane returns during the cast")
+  assert_eq(sug.ready, false, "arcane is not press-now yet")
+  state.lastCast[S.ARCANE] = 0
+  sug = Priority.evaluate(state, 6)
+  assert_eq(sug.key, S.ARCANE, "arcane is the press once it is ready")
+  assert_eq(sug.ready, true, "arcane is press-now")
+end
+
+-- 25b) Beast Mastery also waits for a close Arcane Shot
+do
+  local state = fresh()
+  Priority.applyCast(state, S.MARK, 0, 0)
+  Priority.applyCast(state, S.STING, 0, 0)
+  Priority.applyCast(state, S.HAWK, 0, 0)
+  Priority.applyCast(state, S.HAWK, 6, 6)
+  state.debuffs.boss.sting = 999
+  state.gcdUntil = 0
+  state.castingUntil = 0
+  state.lastShared = 6 -- arcane ready at 12
+  state.lastCast[S.AIMED] = nil
+  -- t=11.5, hawks have 6.5s and 12.5s, outside the 5.4s window. Arcane in 0.5s.
+  local sug = Priority.evaluate(state, 11.5)
+  assert_eq(sug.key, S.ARCANE, "bm aimed waits when arcane returns during the cast")
+  assert_eq(sug.ready, false, "bm arcane is not press-now yet")
+  state.lastShared = 6
+  sug = Priority.evaluate(state, 9) -- arcane in 3s, aimed cast ends at 11
+  assert_eq(sug.key, S.AIMED, "bm aimed starts when arcane stays down for the cast")
+  assert_eq(sug.ready, true, "bm aimed is press-now")
 end
 
 -- 26) Sniper starts as soon as it is ready when Mark, Sting, Arcane, and Aimed
