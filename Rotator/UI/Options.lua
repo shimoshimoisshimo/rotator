@@ -460,6 +460,23 @@ local function setHudPreview(value)
   end
 end
 
+local function getShowStingBar()
+  if ns.HUD and ns.HUD.StingBarShown then return ns.HUD.StingBarShown() end
+  local hud = RotatorDB and RotatorDB.hud
+  if hud and hud.showStingBar == false then return false end
+  return true
+end
+
+local function setShowStingBar(value)
+  if ns.HUD and ns.HUD.SetShowStingBar then
+    ns.HUD.SetShowStingBar(value and true or false)
+  else
+    RotatorDB = RotatorDB or {}
+    RotatorDB.hud = RotatorDB.hud or {}
+    RotatorDB.hud.showStingBar = value and true or false
+  end
+end
+
 local function getShowHud()
   if ns.HUD and ns.HUD.HudShown then return ns.HUD.HudShown() end
   local hud = RotatorDB and RotatorDB.hud
@@ -796,6 +813,17 @@ function Options.Init()
   Settings.CreateCheckbox(
     cat, showHudSetting,
     "Shows the plan HUD: main icon, queue, and cooldown row. The next action icon has its own checkbox."
+  )
+
+  local stingBarSetting = Settings.RegisterProxySetting(
+    cat, "Rotator_ShowStingBar", varTypeBool(), "Serpent Sting duration bar", defaultTrue(),
+    getShowStingBar, setShowStingBar
+  )
+  Settings.CreateCheckbox(
+    cat, stingBarSetting,
+    "Shows a bar under the plan HUD while Serpent Sting is on the current target. "
+      .. "The bar drains over the remaining duration and turns amber in the last ~2 seconds. "
+      .. "HUD preview walks the same bar with no target."
   )
 
   local lockSetting = Settings.RegisterProxySetting(

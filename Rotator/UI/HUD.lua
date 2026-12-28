@@ -7,6 +7,8 @@ local State = ns.State
 local Keybinds = ns.Keybinds
 
 local root, mainBtn, queueBtns, cdBtns, rangeText, prepullText, stingOffText
+-- One table: Lua 5.1 caps a chunk at 200 locals, and this file is already close.
+local stingUI = {}
 local trackBox, trackRuler, trackCells
 local nextFrame, nextBtn, nextLabel
 local unlocked = false
@@ -79,6 +81,9 @@ local function db()
   end
   if hud.showHud == nil then
     hud.showHud = true
+  end
+  if hud.showStingBar == nil then
+    hud.showStingBar = true
   end
   if hud.showHighlights == nil then
     hud.showHighlights = true
@@ -2201,6 +2206,75 @@ local function updateStingOffHint(s)
   end
 end
 
+function stingUI.hide()
+  if stingUI.bar then stingUI.bar:Hide() end
+end
+
+function stingUI.paint(info)
+  if not stingUI.bar or not stingUI.fill then return end
+  if db().showStingBar == false or not info then
+    stingUI.hide()
+    return
+  end
+  local frac = info.fraction
+  if type(frac) ~= "number" then frac = 0 end
+  if frac < 0 then frac = 0 end
+  if frac > 1 then frac = 1 end
+  stingUI.fill:SetMinMaxValues(0, 1)
+  stingUI.fill:SetValue(frac)
+  if info.expiring then
+    stingUI.fill:SetStatusBarColor(0.95, 0.7, 0.15, 0.95)
+  else
+    stingUI.fill:SetStatusBarColor(0.28, 0.72, 0.32, 0.95)
+  end
+  if stingUI.time then
+    if info.unknown or type(info.remaining) ~= "number" then
+      stingUI.time:SetText("up")
+    else
+      stingUI.time:SetText(string.format("%.1f", info.remaining))
+    end
+  end
+  stingUI.bar:Show()
+end
+
+function stingUI.preview(now)
+  local left = (stingUI.previewUntil or 0) - now
+  if left <= 0 then return nil end
+  local duration = stingUI.previewDuration or 15
+  local frac = left / duration
+  if frac > 1 then frac = 1 end
+  return {
+    remaining = left,
+    duration = duration,
+    fraction = frac,
+    expiring = left <= (stingUI.previewRefresh or 2),
+    unknown = false,
+  }
+end
+
+function stingUI.refresh(now)
+  if not stingUI.bar then return end
+  if db().showStingBar == false or not hudEnabled() or not root or not root:IsShown() then
+    stingUI.hide()
+    return
+  end
+  local s = State and State.Peek and State.Peek() or (State and State.Get and State.Get())
+  if previewEnabled() and s and not s.inCombat and not s.hasHostileTarget then
+    if s.fury then
+      stingUI.hide()
+      return
+    end
+    stingUI.paint(stingUI.preview(now))
+    return
+  end
+  local Priority = ns.Priority
+  if Priority and Priority.stingDurationBar then
+    stingUI.paint(Priority.stingDurationBar(s, now))
+  else
+    stingUI.hide()
+  end
+end
+
 local function hideNextAction()
   if nextFrame then nextFrame:Hide() end
 end
@@ -2653,6 +2727,10 @@ local function previewSnapshot(now)
   cds[#cds + 1] = { key = "rapid_fire", ready = rapidReady <= now + 0.05, readyAt = rapidReady }
   cds[#cds + 1] = { key = "elunes_light", ready = eluneReady <= now + 0.05, readyAt = eluneReady }
 
+  stingUI.previewUntil = stingUntil
+  stingUI.previewDuration = stingDur
+  stingUI.previewRefresh = refresh
+
   return {
     main = key or "aimed",
     ready = ready and true or false,
@@ -2662,6 +2740,7 @@ local function previewSnapshot(now)
     queue = queue,
     cds = cds,
     label = MOVE_LABEL[key],
+    stingLeft = stingLeft(now),
   }
 end
 
@@ -2686,6 +2765,7 @@ local function previewPlaceholders(now)
   updateNextAction(beat.main, beat.ready, beat.readyAt, now, false, beat.expiring, beat.expiresIn, nil, beat.label or "Preview")
   if rangeText then rangeText:Hide() end
   if stingOffText then stingOffText:Hide() end
+  stingUI.refresh(now)
 end
 
 local function auraNameOrIdMatches(aura, nameKey, idSet)
@@ -2811,6 +2891,7 @@ function HUD.Refresh()
   if not root then return end
   if not shouldShow() then
     root:Hide()
+    stingUI.hide()
     hideNextAction()
     pressKey = nil
     nextKey = nil
@@ -2840,6 +2921,7 @@ function HUD.Refresh()
     if showHud then
       previewPlaceholders(now)
     else
+      stingUI.hide()
       local beat = previewSnapshot(now)
       updateNextAction(beat.main, beat.ready, beat.readyAt, now, false, beat.expiring, beat.expiresIn, nil, beat.label or "Preview")
     end
@@ -2932,6 +3014,7 @@ function HUD.Refresh()
     end
     updateStingOffHint(s)
   end
+  stingUI.refresh(now)
 
   local trackKey, secretSnap = nil, nil
   if now - lastTrackPollAt >= TRACK_POLL_INTERVAL or lastHighlightSig == nil then
@@ -3062,6 +3145,15 @@ end
 function HUD.SetShowHud(on)
   db().showHud = on and true or false
   HUD.Refresh()
+end
+
+function HUD.SetShowStingBar(on)
+  db().showStingBar = on and true or false
+  HUD.Refresh()
+end
+
+function HUD.StingBarShown()
+  return db().showStingBar ~= false
 end
 
 function HUD.HudShown()
@@ -3235,7 +3327,7 @@ function HUD.Init()
   unlocked = not d.locked
 
   root = CreateFrame("Frame", "RotatorHUD", UIParent)
-  root:SetSize(180, 120)
+  root:SetSize(180, 148)
   root:SetPoint(d.point or "CENTER", UIParent, d.relativePoint or "CENTER", d.x or 0, d.y or -180)
   root:SetScale(d.scale or 1)
   root:SetMovable(true)
@@ -3288,6 +3380,34 @@ function HUD.Init()
   stingOffText:SetTextColor(0.72, 0.58, 0.32)
   stingOffText:Hide()
 
+  -- Duration bar for Serpent Sting on the current target. Uses the same
+  -- remaining-time Rotator already tracks for the refresh window.
+  stingUI.bar = CreateFrame("Frame", "RotatorStingBar", root)
+  stingUI.bar:SetSize(162, 14)
+  stingUI.bar:SetPoint("TOP", mainBtn, "BOTTOM", 49, -18)
+  stingUI.bar:EnableMouse(false)
+  stingUI.bg = stingUI.bar:CreateTexture(nil, "BACKGROUND")
+  stingUI.bg:SetAllPoints()
+  stingUI.bg:SetColorTexture(0.05, 0.05, 0.05, 0.75)
+  stingUI.fill = CreateFrame("StatusBar", nil, stingUI.bar)
+  stingUI.fill:SetAllPoints()
+  stingUI.fill:SetMinMaxValues(0, 1)
+  stingUI.fill:SetValue(1)
+  stingUI.fill:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+  stingUI.fill:SetStatusBarColor(0.28, 0.72, 0.32, 0.95)
+  stingUI.fill:EnableMouse(false)
+  stingUI.name = stingUI.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  stingUI.name:SetPoint("LEFT", stingUI.bar, "LEFT", 4, 0)
+  stingUI.name:SetText("Serpent Sting")
+  stingUI.name:SetTextColor(0.95, 0.95, 0.9)
+  stingUI.time = stingUI.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  stingUI.time:SetPoint("RIGHT", stingUI.bar, "RIGHT", -4, 0)
+  stingUI.time:SetText("")
+  stingUI.time:SetTextColor(1, 1, 1)
+  stingUI.bar:Hide()
+  stingOffText:ClearAllPoints()
+  stingOffText:SetPoint("TOP", stingUI.bar, "BOTTOM", 0, -2)
+
   rangeText = root:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   rangeText:SetPoint("BOTTOM", mainBtn, "TOP", 32, 8)
   rangeText:SetJustifyH("CENTER")
@@ -3330,7 +3450,9 @@ function HUD.Init()
   local elapsed = 0
   local REFRESH_INTERVAL = 0.2
   ticker:SetScript("OnUpdate", function(_, dt)
-    updateActiveSweeps(GetTime())
+    local now = GetTime()
+    updateActiveSweeps(now)
+    stingUI.refresh(now)
     elapsed = elapsed + dt
     if elapsed >= REFRESH_INTERVAL then
       elapsed = 0
