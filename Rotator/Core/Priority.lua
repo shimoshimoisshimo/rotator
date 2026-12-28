@@ -847,6 +847,47 @@ function Priority.debuffRemaining(state, key, now)
   return debuffRemaining(state, key, now)
 end
 
+--- Snapshot for a Serpent Sting duration bar, or nil when the bar should hide.
+-- remaining is seconds left on the cast timer. unknown is true when the tracked
+-- bar says Sting is up but no cast was seen, so the bar cannot drain.
+function Priority.stingDurationBar(state, now)
+  if type(state) ~= "table" or state.fury then return nil end
+  if not stingTracked(state) or Priority.stingIsImmune(state) then return nil end
+  if state.targetGUID == nil then return nil end
+  local t = timings(state)
+  local duration = t.sting_duration or 15
+  local refresh = t.sting_refresh or 2
+  -- Tracked bar "down" wins over a leftover cast timer (resist / early drop).
+  if state.cdm and state.cdm[SPELLS.STING] == false then
+    return nil
+  end
+  local rem = debuffRemaining(state, SPELLS.STING, now)
+  if rem ~= nil then
+    if rem <= 0 then return nil end
+    local frac = rem / duration
+    if frac > 1 then frac = 1 end
+    if frac < 0 then frac = 0 end
+    return {
+      remaining = rem,
+      duration = duration,
+      fraction = frac,
+      expiring = rem <= refresh,
+      unknown = false,
+    }
+  end
+  -- No cast timer: Cooldown Manager only reports up/down, not remaining time.
+  if state.cdm and state.cdm[SPELLS.STING] == true then
+    return {
+      remaining = nil,
+      duration = duration,
+      fraction = 1,
+      expiring = false,
+      unknown = true,
+    }
+  end
+  return nil
+end
+
 local function presentSuggestion(state, now, candidates, order)
   if #candidates == 0 then return nil end
 

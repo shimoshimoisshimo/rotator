@@ -1143,6 +1143,55 @@ do
   assert_eq(sug and sug.key, S.SNIPER, "mm far: spent charges drop the 45 yd window")
 end
 
+-- Serpent Sting duration bar ---------------------------------------------
+do
+  local state = fresh()
+  assert_eq(Priority.stingDurationBar(state, 0), nil, "duration bar hidden before sting is cast")
+
+  Priority.applyCast(state, S.STING, 0, 0)
+  local bar = Priority.stingDurationBar(state, 0)
+  assert_eq(bar ~= nil, true, "duration bar shows after the sting cast")
+  assert_near(bar.remaining, 15, "duration bar starts at the 15s sting duration")
+  assert_near(bar.fraction, 1, "duration bar is full on apply")
+  assert_eq(bar.expiring, false, "fresh sting is not in the refresh window")
+  assert_eq(bar.unknown, false, "cast timer gives a known remaining time")
+
+  bar = Priority.stingDurationBar(state, 10)
+  assert_near(bar.remaining, 5, "duration bar counts down with the cast timer")
+  assert_near(bar.fraction, 5 / 15, "duration bar fill follows remaining / duration")
+  assert_eq(bar.expiring, false, "5s left is still outside the refresh window")
+
+  bar = Priority.stingDurationBar(state, 13.5)
+  assert_near(bar.remaining, 1.5, "duration bar keeps counting inside the refresh window")
+  assert_eq(bar.expiring, true, "duration bar turns amber in the last ~2 seconds")
+
+  assert_eq(Priority.stingDurationBar(state, 15), nil, "duration bar hides when the cast timer ends")
+  assert_eq(Priority.stingDurationBar(state, 16), nil, "duration bar stays hidden after expiry")
+
+  Priority.applyCast(state, S.STING, 20, 20)
+  state.cdm = { sting = false }
+  assert_eq(Priority.stingDurationBar(state, 21), nil, "tracked bar down hides the duration bar early")
+
+  state.cdm = { sting = true }
+  state.debuffs.boss.sting = nil
+  bar = Priority.stingDurationBar(state, 21)
+  assert_eq(bar ~= nil, true, "tracked bar up with no cast timer still shows a bar")
+  assert_eq(bar.unknown, true, "no cast timer means remaining duration is unknown")
+  assert_eq(bar.remaining, nil, "unknown duration has no countdown number")
+
+  state.trackSting = false
+  assert_eq(Priority.stingDurationBar(state, 21), nil, "sting tracking off hides the duration bar")
+  state.trackSting = true
+
+  state.fury = true
+  assert_eq(Priority.stingDurationBar(state, 21), nil, "fury plan has no serpent sting duration bar")
+  state.fury = false
+
+  Priority.noteStingCast(state, "boss", 21)
+  Priority.applyStingAnswer(state, "IMMUNE", 8, 21.2)
+  assert_eq(Priority.stingDurationBar(state, 21.3), nil, "immune target hides the duration bar")
+end
+
 if failed > 0 then
   print(failed .. " failures")
   os.exit(1)
