@@ -20,7 +20,7 @@ local COLORS = {
 }
 local LABELS = { worked = "WORKED", failed = "FAILED", check = "UNCLEAR" }
 
-local ui = { plates = {}, byUnit = {}, badges = {}, gen = {}, known = {}, copy = {} }
+local ui = { plates = {}, byUnit = {}, badges = {}, gen = {}, known = {}, copy = {}, skip = {}, quiet = 1, fight = {}, killed = {} }
 
 local function db()
   RotatorDB = RotatorDB or {}
@@ -40,6 +40,7 @@ local function db()
     cfg.results, cfg.round = {}, Lab.ROUND
     cfg.mode = "flow"
   end
+  cfg.looks = type(cfg.looks) == "table" and cfg.looks or {}
   cfg.mode = Lab.Find(cfg.mode) and cfg.mode or "flow"
   return cfg
 end
@@ -85,6 +86,91 @@ end
 local function slotOf(unit)
   local row = unit and ui.byUnit[unit]
   return row and row.frame:GetAttribute("slot") or nil
+end
+
+-- Looks ------------------------------------------------------------------------
+
+local function zone()
+  local ok, name, kind = pcall(GetInstanceInfo)
+  if ok and not isSecret(name) and type(name) == "string" and kind ~= "none" then return name end
+  local z = ask(GetRealZoneText) or ask(GetZoneText)
+  return type(z) == "string" and z ~= "" and z or "world"
+end
+
+local function looks()
+  local cfg = db()
+  local key = zone()
+  cfg.looks[key] = type(cfg.looks[key]) == "table" and cfg.looks[key] or {}
+  return cfg.looks[key]
+end
+
+local function plain(v, kind)
+  if v == nil or isSecret(v) or type(v) ~= kind then return nil end
+  return v
+end
+
+local function readable(t)
+  if t == nil or isSecret(t) or type(t) ~= "table" then return false end
+  if canaccesstable and not yes(canaccesstable, t) then return false end
+  return true
+end
+
+local function enemy(unit)
+  return yes(UnitExists, unit) and yes(UnitCanAttack, "player", unit) and not yes(UnitIsDead, unit)
+    and not yes(UnitIsPlayer, unit)
+end
+
+local function lookOf(unit)
+  local flags = {}
+  if yes(UnitIsBossMob, unit) then flags[#flags + 1] = "boss" end
+  if yes(UnitIsLieutenant, unit) then flags[#flags + 1] = "lt" end
+  if yes(UnitIsMinion, unit) then flags[#flags + 1] = "minion" end
+  if yes(UnitIsQuestBoss, unit) then flags[#flags + 1] = "quest" end
+  local widget, bar = ask(UnitWidgetSet, unit), ask(UnitPowerBarID, unit)
+  return Lab.Look({
+    level = plain(ask(UnitLevel, unit), "number"),
+    kind = plain(ask(UnitClassification, unit), "string"),
+    power = plain(ask(UnitPowerType, unit), "number"),
+    flags = table.concat(flags, ","),
+    faction = plain(ask(UnitFactionGroup, unit), "string") or "",
+    extra = tostring(plain(widget, "number") or 0) .. "/" .. tostring(plain(bar, "number") or 0),
+  })
+end
+
+local function remember(unit, name, gen)
+  gen = gen or ui.gen[unit]
+  if ui.gen[unit] ~= gen or not enemy(unit) then return false end
+  ui.known[unit] = { name = name, gen = gen }
+  ui.skip[unit] = nil
+  Lab.LearnLook(looks(), lookOf(unit), name)
+  ui.dirty = true
+  return true
+end
+
+local function reusedName(unit)
+  if mode().id ~= "reuse" or ui.skip[unit] then return nil end
+  return (Lab.LookName(looks(), lookOf(unit)))
+end
+
+local function sampleFight()
+  for n = 1, StingList.MAX_PLATES do
+    local unit = "nameplate" .. n
+    if enemy(unit) and yes(UnitAffectingCombat, unit) then
+      ui.fight[lookOf(unit) or "?"] = true
+    end
+  end
+end
+
+local function meterNames(into)
+  if not (C_DamageMeter and Enum and Enum.DamageMeterType and Enum.DamageMeterSessionType) then return end
+  pcall(function()
+    local s = C_DamageMeter.GetCombatSessionFromType(Enum.DamageMeterSessionType.Current, Enum.DamageMeterType.EnemyDamageTaken)
+    if not readable(s) or not readable(s.combatSources) then return end
+    for _, src in ipairs(s.combatSources) do
+      local name = readable(src) and StingList.SafeName(plain(src.name, "string"))
+      if name then into[name] = true end
+    end
+  end)
 end
 
 -- Results ----------------------------------------------------------------------
@@ -259,6 +345,7 @@ local function judge(s)
   local unit = s.unit
   local side = s.right and "right" or "left"
   if s.twin then side = side .. "-same" end
+  if s.reused then side = "reuse-" .. side end
   local function out(v, d)
     if v ~= "worked" then d = d .. uiError(s) end
     report(s.id, v, d, side)
@@ -269,7 +356,7 @@ local function judge(s)
   local any = yes(UnitExists, "target")
   local hit = compare(unit, "target")
   local other = any and not hit and unitForPlate(plateFor("target")) or nil
-  local otherName = other and knownName(other)
+  local otherName = other and (knownName(other) or reusedName(other))
   local sent = ui.sent and ui.sent.at >= s.at
 
   if s.id == "twins" and not s.right then
@@ -303,15 +390,165 @@ local function judge(s)
       if reached ~= unit and not locked() then d = d .. " Copies reassigned for the next try." end
     end
   end
+  if s.reused and not (s.right and not sent) then
+    if hit then
+      remember(unit, s.name, s.gen)
+    elseif other and lookOf(other) == lookOf(unit) then
+      v, d = "check", "Reused " .. s.name .. " reached row " .. tostring(slotOf(other) or "?") .. ", which looks the same."
+    elseif hit == false then
+      ui.skip[unit] = true
+      ui.dirty = true
+      d = "Reused " .. d .. (locked() and "" or " Ping this row to correct it.")
+    end
+  end
   out(v, d)
+end
+
+local function slash(key, fallback)
+  local cmd = _G[key]
+  return type(cmd) == "string" and cmd:match("^/%S+$") and cmd or fallback
+end
+
+local function quietCommand()
+  local c = Lab.QUIET[ui.quiet]
+  return { id = c.id, command = slash(c.slash, c.fallback) }
+end
+
+--- True when a group member's name could be mistaken for the unit token.
+local function groupClash(unit)
+  local raid = yes(IsInRaid)
+  local count = plain(ask(GetNumGroupMembers), "number") or 0
+  for i = 1, count do
+    local member = (raid and "raid" or "party") .. i
+    if yes(UnitExists, member) then
+      local name = readableName(member)
+      if not name then return true end
+      name = name:lower()
+      local first = name:match("^%S+") or name
+      if unit:sub(1, #first) == first or first:sub(1, #unit) == unit then return true end
+    end
+  end
+  return false
+end
+
+local function quietFormats()
+  local out = {}
+  for _, r in ipairs(Lab.QUIET_REPLIES) do
+    local fmt = _G[r[1]]
+    out[#out + 1] = type(fmt) == "string" and fmt or r[2]
+  end
+  return out
+end
+
+local function whisperText()
+  return Lab.WhisperText(readableName("player"), slash("SLASH_WHISPER1", "/cw"))
+end
+
+local function startProbe(unit, kind, side)
+  local p = { id = mode().id, unit = unit, gen = ui.gen[unit], at = GetTime(), kind = kind, side = side, replies = {} }
+  ui.probe = p
+  return p
+end
+
+local function judgeProbe(p)
+  if ui.probe == p then ui.probe = nil end
+  local slot = tostring(slotOf(p.unit) or "?")
+  if p.name then
+    return report(p.id, "worked", p.side .. " named row " .. slot .. " " .. p.name .. ".", p.side)
+  end
+  if p.hidden then return report(p.id, "failed", p.side .. " replied, but the text was hidden.", p.side) end
+  if #p.replies > 0 then
+    return report(p.id, "failed", p.side .. " gave no name: " .. table.concat(p.replies, " / "), p.side)
+  end
+  report(p.id, "failed", p.side .. " gave no reply.", p.side)
+end
+
+local function onReply(text, direct)
+  local p = ui.probe
+  if not p or p.kind ~= "quiet" or p.name or GetTime() - p.at > 1.5 then return end
+  if isSecret(text) then p.hidden = true return end
+  if type(text) ~= "string" or text == "" then return end
+  local name = direct and StingList.SafeName(Lab.Plain(text)) or Lab.QuietMessage(text, quietFormats(), p.unit)
+  if name then
+    p.name = name
+    remember(p.unit, name, p.gen)
+  elseif #p.replies < 3 then
+    p.replies[#p.replies + 1] = Lab.Plain(text)
+  end
+end
+
+local function onWhisper(text)
+  local p = ui.probe
+  if not p or p.kind ~= "whisper" or p.name or GetTime() - p.at > 2 then return end
+  if isSecret(text) then p.hidden = true return end
+  if type(text) ~= "string" or text:sub(1, #Lab.WHISPER_TAG) ~= Lab.WHISPER_TAG then return end
+  local name = Lab.WhisperMessage(text)
+  if not name then
+    p.replies[#p.replies + 1] = text
+    return
+  end
+  p.name = name
+  remember(p.unit, name, p.gen)
+end
+
+local function onCastTarget(text)
+  if not ui.root or not ui.root:IsShown() or mode().id ~= "whisper" then return end
+  if not enemy("target") then return end
+  if yes(UnitExists, "mouseover") and compare("mouseover", "target") ~= true then return end
+  local unit = unitForPlate(plateFor("target"))
+  if not unit then return end
+  if isSecret(text) then
+    if not ui.castHidden then
+      ui.castHidden = true
+      report("whisper", "failed", "The cast's target name was hidden.", "cast")
+    end
+    return
+  end
+  local name = StingList.SafeName(text)
+  if not name or knownName(unit) == name then return end
+  remember(unit, name)
+  report("whisper", "worked", "The cast named row " .. tostring(slotOf(unit) or "?") .. " " .. name .. ".", "cast")
 end
 
 local function onPreClick(row, button, down)
   if down then return end
   local unit = row.unit
+  local id = mode().id
+  if id == "quiet" then
+    if not enemy(unit) then return end
+    if groupClash(unit) then
+      note("Skipped: a group member's name could match " .. unit .. ".")
+      return
+    end
+    if button == "RightButton" then
+      local p = startProbe(unit, "quiet", "trade-inspect")
+      row.attempt = { probe = p }
+      if InitiateTrade then pcall(InitiateTrade, unit) end
+      if NotifyInspect then pcall(NotifyInspect, unit) end
+      return
+    end
+    if not row.quiet or not row.frame:GetAttribute("bound") then return end
+    row.attempt = { probe = startProbe(unit, "quiet", row.quiet) }
+    ui.quiet = ui.quiet % #Lab.QUIET + 1
+    ui.dirty = true
+    return
+  end
   if not row.name then
     if knownName(unit) then
       note(knownName(unit) .. " can be used after combat.")
+      return
+    end
+    if id == "whisper" then
+      if not row.whisper or not row.frame:GetAttribute("bound") then
+        note(locked() and "Whisper only works out of combat." or "Target this row's mob first, then click the row.")
+        return
+      end
+      if compare(unit, "target") ~= true then
+        note("Your target changed. Click again.")
+        ui.dirty = true
+        return
+      end
+      row.attempt = { probe = startProbe(unit, "whisper", "whisper") }
       return
     end
     row.attempt = { ping = startPing(row) }
@@ -322,6 +559,7 @@ local function onPreClick(row, button, down)
     id = mode().id, unit = unit, gen = ui.gen[unit], at = GetTime(),
     right = button == "RightButton", name = row.name, copy = row.copy or 1,
     twin = c and c.total > 1 or false,
+    reused = row.reused,
     stale = not row.frame:GetAttribute("bound"),
     before = yes(UnitExists, "target") and unitForPlate(plateFor("target")) or nil,
   }
@@ -334,6 +572,8 @@ local function onPostClick(row, button, down)
   if not s then return end
   if s.ping then
     after(1.2, function() judgePing(s.ping) end)
+  elseif s.probe then
+    after(s.probe.kind == "whisper" and 1.5 or 1.0, function() judgeProbe(s.probe) end)
   else
     after(0.25, function() judge(s) end)
   end
@@ -359,10 +599,7 @@ local function onPing(text)
     return
   end
   r.name = name
-  if ui.gen[r.unit] == r.gen then
-    ui.known[r.unit] = { name = name, gen = r.gen }
-  end
-  ui.dirty = true
+  remember(r.unit, name, r.gen)
 end
 
 -- Rows -------------------------------------------------------------------------
@@ -477,42 +714,63 @@ end
 
 -- Binding ----------------------------------------------------------------------
 
+local function rowName(unit)
+  local name = knownName(unit)
+  if name then return name, false end
+  if yes(UnitExists, unit) then
+    name = reusedName(unit)
+    if name then return name, true end
+  end
+end
+
 local function shownRows()
   local list = {}
   for _, row in ipairs(ui.plates) do
     local slot = row.frame:GetAttribute("slot")
     if slot and yes(UnitExists, row.unit) then
-      list[#list + 1] = { unit = row.unit, name = knownName(row.unit), slot = slot, row = row }
+      list[#list + 1] = { unit = row.unit, name = (rowName(row.unit)), slot = slot, row = row }
     end
   end
   table.sort(list, function(a, b) return a.slot < b.slot end)
   return list
 end
 
-local function bindRow(row, name, copy)
+local function bindRow(row, name, copy, reused)
   local m = mode()
   local unit = row.unit
-  local key = table.concat({ m.id, tostring(ui.gen[unit]), name or "", tostring(copy or 1) }, "|")
-  if row.key == key and (not row.name or row.frame:GetAttribute("bound")) then return end
+  local quiet, whisper
+  if m.id == "quiet" then
+    name, reused = nil, false
+    if not ui.entering and enemy(unit) and not groupClash(unit) then quiet = quietCommand() end
+  elseif m.id == "whisper" and not name and not ui.entering and enemy(unit) and compare(unit, "target") == true then
+    whisper = whisperText()
+  end
+  local key = table.concat({ m.id, tostring(ui.gen[unit]), name or "", tostring(copy or 1),
+    reused and "r" or "", quiet and quiet.id or "", whisper or "" }, "|")
+  if row.key == key and (not row.bound or row.frame:GetAttribute("bound")) then return end
   row.key = key
-  local left, right = Lab.Actions(m.id, unit, { spell = ui.spell, name = name, copy = copy })
+  local ctx = { spell = ui.spell, name = name, copy = copy, quiet = quiet, whisper = whisper }
+  local left, right = Lab.Actions(m.id, unit, ctx)
   if not left and name then
     copy = 1
     left, right = Lab.Actions(m.id, unit, { spell = ui.spell, name = name, copy = 1 })
   end
   if not left then
-    name = nil
+    name, reused, whisper = nil, false, nil
     left, right = Lab.Actions(m.id, unit, { spell = ui.spell })
   end
-  row.name, row.copy = name, copy or 1
+  row.name, row.copy, row.reused = name, copy or 1, reused or false
+  row.quiet, row.whisper = quiet and quiet.id or nil, whisper and true or nil
   setActions(row.frame, left, right)
+  row.bound = (name or quiet or whisper) and true or false
+  if row.bound then row.frame:SetAttribute("bound", true) end
   if name then
-    row.frame:SetAttribute("bound", true)
     for k = 1, 4 do row.frame:SetAttribute("hoverkey" .. k, ui.keys[k]) end
   end
 end
 
 local function bindRows()
+  local id = mode().id
   local list = shownRows()
   local assign, copies = Lab.Assign(list, ui.copy)
   ui.copies = copies
@@ -521,28 +779,35 @@ local function bindRows()
     if not nextUnit and not e.name then nextUnit = e.unit end
   end
   for _, row in ipairs(ui.plates) do
-    local name = knownName(row.unit)
-    local copy = mode().id == "twins" and (assign[row.unit] or 1) or 1
-    bindRow(row, name, copy)
+    local name, reused = rowName(row.unit)
+    local copy = id == "twins" and (assign[row.unit] or 1) or 1
+    bindRow(row, name, copy, reused)
   end
-  ui.nextUnit = nextUnit
   local prime = ui.prime
-  if nextUnit then
-    prime:SetAttribute("*type1", "macro")
-    prime:SetAttribute("*macrotext1", Lab.PingText(nextUnit))
-    prime:SetText("Ping row " .. slotOf(nextUnit))
+  local text, label
+  if id == "quiet" then
+    nextUnit = nil
+    label = "Next: " .. Lab.QUIET[ui.quiet].id
+  elseif id == "whisper" then
+    nextUnit = enemy("target") and unitForPlate(plateFor("target")) or nil
+    text = nextUnit and not ui.entering and whisperText() or nil
+    label = text and "Whisper" or "No target"
+  elseif nextUnit then
+    text, label = Lab.PingText(nextUnit), "Ping row " .. slotOf(nextUnit)
   else
-    prime:SetAttribute("*type1", nil)
-    prime:SetAttribute("*macrotext1", nil)
-    prime:SetText("All named")
+    label = "All named"
   end
+  ui.nextUnit = text and nextUnit or nil
+  prime:SetAttribute("*type1", text and "macro" or nil)
+  prime:SetAttribute("*macrotext1", text)
+  prime:SetText(label)
   ui.dirty = false
   ui.bindAt = GetTime()
 end
 
 local function arm()
   resetLive(ui.plateHeader, ui.plates)
-  ui.reveal = nil
+  ui.reveal, ui.probe, ui.castHidden = nil, nil, nil
   ui.keys = hoverKeys()
   ui.spell = H.stingName()
   for _, row in ipairs(ui.plates) do
@@ -550,7 +815,18 @@ local function arm()
   end
   startLive(ui.plateHeader, ui.plates)
   bindRows()
-  note("Click a row to ping it. Green means it worked, red means it failed.")
+  local id = mode().id
+  if id == "quiet" then
+    note("Left-click a row several times. Each click tries the next command.")
+  elseif id == "whisper" then
+    note("Target a mob, then click its row or Whisper.")
+  elseif id == "reuse" then
+    local n = 0
+    for _ in pairs(looks()) do n = n + 1 end
+    note(string.format("%d mob types learned in %s.", n, zone()))
+  else
+    note("Click a row to ping it. Green means it worked, red means it failed.")
+  end
 end
 
 local function showMode()
@@ -621,17 +897,25 @@ local function paintUnit(row, slot)
   local ok, name = pcall(UnitName, unit)
   if ok then pcall(row.label.SetText, row.label, name) end
   local cue
-  if row.name and row.frame:GetAttribute("bound") then
+  local id = mode().id
+  if id == "quiet" then
+    cue = row.quiet and row.frame:GetAttribute("bound") and row.quiet or "off"
+  elseif row.name and row.frame:GetAttribute("bound") then
     local c = ui.copies and ui.copies[unit]
     local tag = ""
     if c and c.total > 1 then
       tag = mode().id == "twins" and (" #" .. row.copy) or (" x" .. c.total)
     end
+    local pre = row.reused and "~" or ""
     cue = row.name
-    if #cue + #tag > 22 then cue = cue:sub(1, 20 - #tag) .. ".." end
-    cue = cue .. tag
+    if #cue + #tag + #pre > 22 then cue = cue:sub(1, 20 - #tag - #pre) .. ".." end
+    cue = pre .. cue .. tag
   elseif row.name or knownName(unit) then
     cue = "after combat"
+  elseif id == "whisper" then
+    cue = row.whisper and row.frame:GetAttribute("bound") and "whisper" or "target it"
+  elseif id == "reuse" and select(2, Lab.LookName(looks(), lookOf(unit))) > 1 then
+    cue = "mixed, ping"
   else
     cue = "ping"
   end
@@ -651,6 +935,10 @@ local function refresh()
   local shown = {}
   local now = GetTime()
   local header = ui.plateHeader
+  if locked() and (not ui.sampleAt or now - ui.sampleAt > 1) then
+    ui.sampleAt = now
+    sampleFight()
+  end
   if header:IsShown() and not locked() then
     SecureHandlerExecute(header, LAYOUT)
     if ui.dirty or not ui.bindAt or now - ui.bindAt > 1 then bindRows() end
@@ -762,7 +1050,25 @@ local function build()
   prime:SetAttribute("useOnKeyDown", false)
   prime:SetScript("PreClick", function(_, _, down)
     if down then return end
-    local row = ui.nextUnit and ui.byUnit[ui.nextUnit]
+    local id = mode().id
+    if id == "quiet" then
+      if locked() then return end
+      ui.quiet = ui.quiet % #Lab.QUIET + 1
+      bindRows()
+      note("Next command: " .. Lab.QUIET[ui.quiet].id .. ".")
+      return
+    end
+    local unit = ui.nextUnit
+    if id == "whisper" then
+      if not unit or compare(unit, "target") ~= true then
+        note("Target an enemy mob first.")
+        ui.dirty = true
+        return
+      end
+      ui.primed = startProbe(unit, "whisper", "whisper")
+      return
+    end
+    local row = unit and ui.byUnit[unit]
     if not row or knownName(row.unit) then
       note(locked() and "Ping next moves on after combat." or "Every row already has a name.")
       return
@@ -773,7 +1079,8 @@ local function build()
     if down or not ui.primed then return end
     local r = ui.primed
     ui.primed = nil
-    after(1.2, function() judgePing(r) end)
+    if r.kind then after(1.5, function() judgeProbe(r) end)
+    else after(1.2, function() judgePing(r) end) end
   end)
   ui.prime = prime
 
@@ -868,7 +1175,7 @@ function Lab.Reset()
     note("Reset row names after combat.")
     return
   end
-  ui.known, ui.copy, ui.reveal = {}, {}, nil
+  ui.known, ui.copy, ui.skip, ui.reveal, ui.probe = {}, {}, {}, nil, nil
   if ui.root and ui.root:IsShown() then
     bindRows()
     note("Row names cleared. Ping the rows again.")
@@ -887,6 +1194,10 @@ function Lab.Command(rest)
   elseif arg == "previous" then Lab.PrintPrevious()
   elseif arg == "clear" then Lab.ClearResults()
   elseif arg == "reset" then Lab.Reset()
+  elseif arg == "forget" then
+    db().looks[zone()] = {}
+    say("Forgot the mob types learned in " .. zone() .. ".")
+    ui.dirty = true
   else
     Lab.Select(arg)
   end
@@ -898,7 +1209,8 @@ function Lab.Init()
   ui.events = events
   for _, event in ipairs({
     "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-    "UI_ERROR_MESSAGE", "CHAT_MSG_PING",
+    "UI_ERROR_MESSAGE", "UI_INFO_MESSAGE", "CHAT_MSG_PING", "CHAT_MSG_SYSTEM", "CHAT_MSG_WHISPER_INFORM",
+    "CHAT_MSG_COMBAT_XP_GAIN", "AUTOFOLLOW_BEGIN", "PLAYER_TARGET_CHANGED", "GROUP_ROSTER_UPDATE",
   }) do
     pcall(events.RegisterEvent, events, event)
   end
@@ -906,12 +1218,28 @@ function Lab.Init()
   events:SetScript("OnEvent", function(_, event, a, b)
     if event == "UNIT_SPELLCAST_SENT" then
       ui.sent = { at = GetTime() }
+      onCastTarget(b)
     elseif event == "UI_ERROR_MESSAGE" then
       ui.err = { at = GetTime(), text = (not isSecret(b) and type(b) == "string") and b or nil }
+      onReply(b)
+    elseif event == "UI_INFO_MESSAGE" then
+      onReply(b)
+    elseif event == "CHAT_MSG_SYSTEM" then
+      onReply(a)
+    elseif event == "AUTOFOLLOW_BEGIN" then
+      onReply(a, true)
+    elseif event == "CHAT_MSG_WHISPER_INFORM" then
+      onWhisper(a)
+    elseif event == "CHAT_MSG_COMBAT_XP_GAIN" then
+      local name = not isSecret(a) and Lab.KillMessage(a)
+      if name and ui.fighting then ui.killed[name] = true end
+    elseif event == "PLAYER_TARGET_CHANGED" or event == "GROUP_ROSTER_UPDATE" then
+      ui.dirty = true
     elseif event == "NAME_PLATE_UNIT_ADDED" or event == "NAME_PLATE_UNIT_REMOVED" then
       if a and not isSecret(a) then
         ui.gen[a] = (ui.gen[a] or 0) + 1
         ui.known[a] = nil
+        ui.skip[a] = nil
         for _, order in pairs(ui.copy) do
           for k, u in pairs(order) do
             if u == a then order[k] = nil end
@@ -922,9 +1250,25 @@ function Lab.Init()
     elseif event == "CHAT_MSG_PING" then
       onPing(a)
     elseif event == "PLAYER_REGEN_DISABLED" then
-      if ui.root and ui.root:IsShown() and not locked() then bindRows() end
+      ui.fight, ui.killed, ui.fighting = {}, {}, true
+      if ui.root and ui.root:IsShown() and not locked() then
+        ui.entering = true
+        bindRows()
+        ui.entering = false
+      end
     elseif event == "PLAYER_REGEN_ENABLED" then
       ui.dirty = true
+      if ui.fighting and ui.root and ui.root:IsShown() then
+        local seen, names = ui.fight, ui.killed
+        after(1, function()
+          if ui.fight ~= seen then return end
+          ui.fighting = false
+          if not locked() then meterNames(names) end
+          if Lab.LearnFight(looks(), seen, names) then ui.dirty = true end
+        end)
+      else
+        ui.fighting = false
+      end
       if ui.pendingClose then
         ui.pendingClose, ui.pendingMode = nil, nil
         shutdown()
@@ -937,6 +1281,13 @@ function Lab.Init()
       end
     end
   end)
+  if ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter then
+    local function hide(_, _, msg)
+      return not isSecret(msg) and type(msg) == "string" and msg:sub(1, #Lab.WHISPER_TAG) == Lab.WHISPER_TAG
+    end
+    pcall(ChatFrameUtil.AddMessageEventFilter, "CHAT_MSG_WHISPER", hide)
+    pcall(ChatFrameUtil.AddMessageEventFilter, "CHAT_MSG_WHISPER_INFORM", hide)
+  end
   local elapsed = 0
   events:SetScript("OnUpdate", function(_, dt)
     elapsed = elapsed + dt

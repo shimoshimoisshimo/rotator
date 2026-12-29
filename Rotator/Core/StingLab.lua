@@ -42,7 +42,44 @@ Lab.MODES = {
     id = "twins", title = "Same-named mobs",
     how = "Ping two mobs with the same name. Left-click steps to the next copy of that name. Right-click tries to reach this row's copy and cast Sting.",
   },
+  {
+    id = "reuse", title = "Ping once per mob type",
+    how = "Ping one mob of each type. Rows that look the same reuse that name in this dungeon. Left-click targets and right-click casts Sting.",
+  },
+  {
+    id = "quiet", title = "Quiet feedback commands",
+    how = "Left-click a row to try the next command on its mob and read the game's reply. Right-click tries trade and inspect. Only you see these replies.",
+  },
+  {
+    id = "whisper", title = "Name of your target",
+    how = "Target a mob, then left-click its row to whisper yourself its name. Casting on a mob also checks whether the cast reports its name.",
+  },
 }
+
+-- Commands on a nameplate unit whose reply only reaches the player.
+Lab.QUIET = {
+  { id = "uninvite", slash = "SLASH_UNINVITE1", fallback = "/uninvite" },
+  { id = "promote", slash = "SLASH_PROMOTE1", fallback = "/promote" },
+  { id = "maintank", slash = "SLASH_MAINTANKON1", fallback = "/maintank" },
+  { id = "follow", slash = "SLASH_FOLLOW1", fallback = "/follow" },
+  { id = "duel", slash = "SLASH_DUEL1", fallback = "/duel" },
+}
+
+Lab.QUIET_REPLIES = {
+  { "ERR_TARGET_NOT_IN_GROUP_S", "%s is not in your party." },
+  { "ERR_TARGET_NOT_IN_INSTANCE_S", "%s is not in your instance." },
+  { "ERR_BAD_PLAYER_NAME_S", "Cannot find player '%s'." },
+  { "ERR_CHAT_PLAYER_NOT_FOUND_S", "No player named '%s' is currently playing." },
+  { "ERR_INITIATE_TRADE_S", "You have requested to trade with %s." },
+  { "ERR_ALREADY_IN_GROUP_S", "%s is already in a group." },
+  { "ERR_PLAYER_BUSY_S", "%s is busy right now." },
+  { "AUTOFOLLOWSTART", "Following %s." },
+  { "AUTOFOLLOWSTOP", "You stop following %s." },
+  { "AUTOFOLLOWSTOPCOMBAT", "You stop moving to attack %s" },
+  { "ROLE_REMOVED_INFORM", "%s no longer has a selected role." },
+}
+
+Lab.WHISPER_TAG = "rotlab:"
 
 function Lab.Find(key)
   if key == nil then return nil end
@@ -74,17 +111,33 @@ function Lab.PickText(name, copy)
   return table.concat(lines, "\n")
 end
 
---- Secure actions for one row. ctx: spell, name, copy.
+function Lab.QuietText(cmd, unit)
+  return (cmd.command or cmd.fallback) .. " " .. unit
+end
+
+--- Whisper yourself the name of your current target.
+function Lab.WhisperText(me, slash)
+  if type(me) ~= "string" or me == "" then return nil end
+  return (slash or "/cw") .. " " .. (me:gsub(" ", "-")) .. " " .. Lab.WHISPER_TAG .. "%t"
+end
+
+--- Secure actions for one row. ctx: spell, name, copy, quiet, whisper.
 function Lab.Actions(id, unit, ctx)
   ctx = ctx or {}
   local spell = ctx.spell or "Serpent Sting"
   local name = StingList.SafeName(ctx.name)
   local left, right
-  if id ~= "flow" and id ~= "twins" then return nil end
-  if not name then
+  if not Lab.Find(id) then return nil end
+  if id == "quiet" then
+    left = ctx.quiet and macro(Lab.QuietText(ctx.quiet, unit)) or {}
+    right = {}
+  elseif not name and id == "whisper" then
+    left = ctx.whisper and macro(ctx.whisper) or {}
+    right = left
+  elseif not name then
     left = macro(Lab.PingText(unit))
     right = left
-  elseif id == "flow" then
+  elseif id ~= "twins" then
     local pick = Lab.PickText(name, 1)
     left, right = macro(pick), macro(pick .. "\n/cast [harm,nodead] " .. spell)
   else
@@ -92,7 +145,7 @@ function Lab.Actions(id, unit, ctx)
     right = macro(Lab.PickText(name, ctx.copy) .. "\n/cast [harm,nodead] " .. spell)
   end
   for _, a in ipairs({ left, right }) do
-    if #a.macrotext > StingList.MACRO_LIMIT then return nil end
+    if a.macrotext and #a.macrotext > StingList.MACRO_LIMIT then return nil end
   end
   return left, right
 end
@@ -141,6 +194,72 @@ function Lab.PingMessage(text, formats)
     local name = f and StingList.SafeName(Lab.Plain(f[1]))
     if name then return name end
   end
+end
+
+--- Name inside a local reply. The unit token itself doesn't count.
+function Lab.QuietMessage(text, formats, unit)
+  for _, fmt in ipairs(formats or {}) do
+    local f = Lab.Fields(text, fmt)
+    local name = f and StingList.SafeName(Lab.Plain(f[1]))
+    if name and name:lower() ~= (unit or ""):lower() and not name:lower():match("^nameplate%d+$") then
+      return name
+    end
+  end
+end
+
+function Lab.WhisperMessage(text)
+  if type(text) ~= "string" then return nil end
+  local tag = Lab.WHISPER_TAG
+  if text:sub(1, #tag) ~= tag then return nil end
+  local name = Lab.Plain(text:sub(#tag + 1))
+  if not name or name == "%t" or name:match("^<.*>$") then return nil end
+  return StingList.SafeName(name)
+end
+
+function Lab.KillMessage(text)
+  if type(text) ~= "string" then return nil end
+  return StingList.SafeName(Lab.Plain(text:match("^(.-) dies, you gain")))
+end
+
+--- What a mob looks like through the values the game leaves readable.
+function Lab.Look(t)
+  if not t or not t.level or not t.kind then return nil end
+  return table.concat({ t.level, t.kind, tostring(t.power or "-"), t.flags or "", t.faction or "", t.extra or "" }, "|")
+end
+
+--- Remember that a look belongs to a name. Returns true when something new was learned.
+function Lab.LearnLook(looks, look, name)
+  name = StingList.SafeName(name)
+  if not look or not name then return false end
+  local names = looks[look]
+  if type(names) ~= "table" then
+    names = {}
+    looks[look] = names
+  end
+  if names[name] then return false end
+  names[name] = true
+  return true
+end
+
+--- The one name known for a look, or nil and how many names share it.
+function Lab.LookName(looks, look)
+  local names = look and looks[look]
+  if type(names) ~= "table" then return nil, 0 end
+  local found, count = nil, 0
+  for name in pairs(names) do
+    found, count = name, count + 1
+  end
+  if count == 1 then return found, 1 end
+  return nil, count
+end
+
+--- Pair a finished fight when it had one look and one name.
+function Lab.LearnFight(looks, seen, names)
+  local look, lookCount, name, nameCount = nil, 0, nil, 0
+  for l in pairs(seen) do look, lookCount = l, lookCount + 1 end
+  for n in pairs(names) do name, nameCount = n, nameCount + 1 end
+  if lookCount ~= 1 or nameCount ~= 1 or look == "?" then return false end
+  return Lab.LearnLook(looks, look, name)
 end
 
 --- Position of each row among rows sharing its name, and how many share it.
