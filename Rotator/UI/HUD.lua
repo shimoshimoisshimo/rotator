@@ -3711,6 +3711,7 @@ function HUD.Reset()
   HUD.SetLocked(true)
   HUD.SetTrackLocked(true)
   HUD.SetStingLocked(true)
+  if ns.StingList and ns.StingList.Reset then ns.StingList.Reset() end
   HUD.ApplyChrome()
   HUD.Refresh()
 end

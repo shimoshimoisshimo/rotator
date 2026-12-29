@@ -689,9 +689,76 @@ local function modeOptions()
   return container:GetData()
 end
 
+local stingListVariables = {}
+
+local function addStingListOptions(cat, layout)
+  local list = ns.StingList
+  if not (list and list.Get) then return end
+  local function setting(field, kind, label, default, get, set)
+    local variable = "Rotator_StingList" .. field:sub(1, 1):upper() .. field:sub(2)
+    stingListVariables[#stingListVariables + 1] = variable
+    return Settings.RegisterProxySetting(cat, variable, kind, label, default,
+      get or function() return list.Get(field) end,
+      set or function(value) list.Set(field, value) end)
+  end
+  local function check(field, label, tooltip)
+    Settings.CreateCheckbox(cat, setting(field, varTypeBool(), label, defaultTrue()), tooltip)
+  end
+  check("show", "Show Sting list", "Lists nearby enemies with the Serpent Sting time left on each. Enemy nameplates must be on.")
+  check("locked", "Lock Sting list", "When unlocked, sample rows stay visible so you can drag the list. Lock it again when you are done.")
+  if Settings.CreateSlider and Settings.CreateSliderOptions then
+    local options = Settings.CreateSliderOptions(0.5, 2.0, 0.05)
+    if options.SetLabelFormatter and MinimalSliderWithSteppersMixin and FormatPercentage then
+      pcall(function()
+        options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, FormatPercentage)
+      end)
+    end
+    Settings.CreateSlider(cat, setting("scale", varTypeNumber(), "Sting list scale", 1), options, "Size of the Sting list.")
+  end
+  check("clickable", "Clickable rows",
+    "Left-click targets the mob and right-click casts Serpent Sting on it, when the row could be prepared before combat. "
+      .. "Rows use the mob's name, or focus or a boss unit. Rows that can't target highlight the mob's nameplate instead.")
+  check("hoverKey", "Sting key on hovered row",
+    "While hovering a clickable row, your Serpent Sting key casts on that row's mob. Change the key with /rotator stinglist key.")
+  check("nearby", "Include nearby enemies",
+    "When combat starts, also list up to four enemies in Sting range that aren't fighting yet, so their rows can be clicked.")
+  check("badges", "Show nameplate badges", "Shows each row's number and Sting indicator above that mob's nameplate.")
+  if Settings.CreateDropdown and Settings.CreateControlTextContainer then
+    local function dropdown(field, label, default, options, tooltip)
+      Settings.CreateDropdown(cat, setting(field, varTypeString(), label, default), options, tooltip)
+    end
+    dropdown("skin", "Skin", "flat", skinOptions, "Classic uses the tooltip frame and status-bar fill. Blizzard uses the cooldown-manager bar. Flat is the plain bar. Dark uses a dark backdrop and border.")
+    dropdown("barBorder", "Border", "none", barBorderOptions, "Normal, thin, or no border around each row.")
+    dropdown("font", "Font", "game", fontOptions, "Font for the Sting list text.")
+    dropdown("outline", "Outline", "game", outlineOptions, "Outline on the Sting list text.")
+  end
+  local size = setting("fontSize", varTypeNumber(), "Font size", 12)
+  local sizeTip = "Sting list text size in pixels."
+  if not addFontSizeInput(layout, size, sizeTip) and Settings.CreateSlider and Settings.CreateSliderOptions then
+    Settings.CreateSlider(cat, size, Settings.CreateSliderOptions(6, 32, 1), sizeTip)
+  end
+  if Settings.CreateColorSwatch then
+    local function color(field, label, hex, tooltip)
+      Settings.CreateColorSwatch(cat, setting(field, varTypeString(), label, hex,
+        function() return colorToHex(list.Get(field), hex) end,
+        function(value)
+          local r, g, b, a = hexToRgba(value, hex)
+          list.Set(field, { r = r, g = g, b = b, a = a })
+        end), tooltip)
+    end
+    color("barColor", "Bar color", "f247b852", "Fill color while Serpent Sting is ticking.")
+    color("refreshColor", "Refresh color", "f2f2b326", "Color for a missing Sting and for the last 2 seconds.")
+    color("textColor", "Text color", "ffffffff", "Color of the names and remaining time.")
+    color("bgColor", "Background color", "bf0d0d0d", "Color behind each row.")
+  end
+  check("showName", "Show name", "Shows the mob's name and number on each row.")
+  check("showTime", "Show remaining time", "Shows the remaining seconds on each Sting bar.")
+end
+
 function Options.Refresh()
   if not registered then return end
   if Settings and Settings.NotifyUpdate then
+    for _, variable in ipairs(stingListVariables) do pcall(Settings.NotifyUpdate, variable) end
     pcall(Settings.NotifyUpdate, "Rotator_TrackSting")
     pcall(Settings.NotifyUpdate, "Rotator_Mode")
     pcall(Settings.NotifyUpdate, "Rotator_HudLocked")
@@ -1099,6 +1166,9 @@ function Options.Init()
     function(value) setStingChrome("showTime", value and true or false) end
   )
   Settings.CreateCheckbox(cat, stingTimeSetting, "Shows the remaining seconds on the right of the duration bar.")
+
+  section("Serpent Sting list")
+  addStingListOptions(cat, layout)
 
   section("Tracking helper")
   local showTrackSetting = Settings.RegisterProxySetting(
