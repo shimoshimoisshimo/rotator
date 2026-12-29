@@ -6,7 +6,7 @@ local Data = ns.Data
 local WIDTH = 220
 local GAP = 4
 local DEFAULT_X, DEFAULT_Y = 340, 120
-local ROWS = StingList.MAX_SLOTS
+local ROWS = StingList.MAX_ROWS
 local DURATION = (Data.DEFAULTS and Data.DEFAULTS.sting_duration) or 15
 local REFRESH = (Data.DEFAULTS and Data.DEFAULTS.sting_refresh) or 2
 
@@ -46,7 +46,7 @@ local DEFAULTS = {
   nearby = true,
 }
 
-local ui = { rows = {}, order = {}, generation = {}, pending = false, seen = {} }
+local ui = { rows = {}, order = {}, generation = {}, pending = false }
 local REFS = { "boss1", "boss2", "boss3", "boss4", "boss5", "arena1", "arena2", "arena3", "arena4", "arena5", "focus" }
 
 local function copyColor(c, default)
@@ -458,7 +458,7 @@ local function afterClick(row)
   local unit = row.unit
   local binding = row.armed and row.binding or nil
   if not unit then
-    if binding then notify("Used the action prepared for " .. (binding.name or binding.ref) .. ".") end
+    if binding then notify("That mob is gone. Used the action prepared for this row.") end
     return
   end
   if not binding then
@@ -720,7 +720,7 @@ local function refFor(unit)
 end
 
 local function disarm(row)
-  row.armed, row.binding, row.spare = false, nil, false
+  row.armed, row.binding = false, nil
   local b = row.click
   if not b or not row.signature then return end
   row.signature = nil
@@ -755,7 +755,7 @@ local function arm(row, binding)
   b:Show()
 end
 
-local function prepareClicks(enabled, fighting)
+local function prepareClicks(enabled)
   if inLockdown() or not ui.clicks then return end
   local now = GetTime()
   if not ui.keys or not ui.keysAt or now - ui.keysAt > 2 then
@@ -771,40 +771,13 @@ local function prepareClicks(enabled, fighting)
       end
     end
   end
-  local bound, listed, free = {}, {}, {}
   for _, row in ipairs(ui.rows) do
     local binding
-    row.spare = false
     if enabled and row.unit then
       local name = readableName(row.unit)
-      listed[row.unit] = true
       binding = StingList.Binding(refFor(row.unit), name, name and (counts[name] or 0) > 1, stingName())
-      if binding and name then bound[#bound + 1] = name end
     end
-    if enabled and fighting and not row.unit then
-      free[#free + 1] = row
-    else
-      arm(row, binding)
-    end
-  end
-  if #free == 0 then return end
-
-  -- Prepare a few rows for enemies likely to join: others in view, then recently seen names.
-  local visible = {}
-  for n = 1, StingList.MAX_PLATES do
-    local unit = "nameplate" .. n
-    if not listed[unit] and yes(UnitExists, unit) and yes(UnitCanAttack, "player", unit)
-      and not yes(UnitIsDead, unit) and not yes(UnitIsTapDenied, unit) then
-      local name = readableName(unit)
-      if name then visible[#visible + 1] = name end
-    end
-  end
-  local spares = StingList.Spares(bound, visible, ui.seen, now, math.min(StingList.MAX_SPARES, #free))
-  for i, row in ipairs(free) do
-    local name = spares[i]
-    local binding = name and StingList.Binding(nil, name, (counts[name] or 0) > 1, stingName())
     arm(row, binding)
-    row.spare = binding and true or false
   end
 end
 
@@ -985,10 +958,6 @@ end
 local function scan(fighting)
   local cfg = db()
   local infos, current, listed = {}, {}, {}
-  local now = GetTime()
-  for name, seen in pairs(ui.seen) do
-    if now - seen > StingList.REMEMBER then ui.seen[name] = nil end
-  end
   for _, unit in ipairs(ui.order) do listed[unit] = true end
   local targetPlate = yes(UnitExists, "target") and plateFor("target") or nil
   for n = 1, StingList.MAX_PLATES do
@@ -1005,10 +974,6 @@ local function scan(fighting)
         if targetPlate then info.target = plateFor(unit) == targetPlate
         else info.target = yes(UnitIsUnit, unit, "target") end
         info.inRange = stingInRange(unit)
-        if not info.tapped then
-          local name = readableName(unit)
-          if name then ui.seen[name] = now end
-        end
         local nearby = cfg.nearby and (not inLockdown() or listed[unit] == true)
         local eligible = StingList.Eligible(info, nearby, fighting)
         if not eligible and nearby and fighting and listed[unit] and not info.tapped then
@@ -1110,16 +1075,15 @@ local function refresh(entering)
   for _, row in ipairs(ui.rows) do row.gen = row.unit and ui.generation[row.unit] or nil end
   if not locked then
     ui.armedFight = cfg.clickable and cfg.locked
-    prepareClicks(ui.armedFight, fighting and true or false)
+    prepareClicks(ui.armedFight)
   end
 
   local last = 0
   for i, row in ipairs(ui.rows) do
     if row.unit then
-      row.spare = false
       paintRow(row, infos[row.unit], now)
       last = i
-    elseif frozen and row.armed and not row.spare then
+    elseif frozen and row.armed then
       paintEmpty(row)
       last = i
     else
@@ -1253,7 +1217,6 @@ function StingList.Init()
       ui.dirty = true
       return
     end
-    if event == "PLAYER_ENTERING_WORLD" then ui.seen = {} end
     if event == "PLAYER_REGEN_ENABLED" then
       if not ui.root then build() end
       if ui.pending then apply() end
