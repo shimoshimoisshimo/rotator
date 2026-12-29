@@ -567,7 +567,7 @@ end
 
 local ENTER = [[
   self:ClearBindings()
-  if not self:GetAttribute("macrotext2") then return end
+  if not self:GetAttribute("*macrotext2") then return end
   for i = 1, 4 do
     local key = self:GetAttribute("hoverkey" .. i)
     if key then self:SetBindingClick(true, key, self:GetName(), "RightButton") end
@@ -724,10 +724,10 @@ local function disarm(row)
   local b = row.click
   if not b or not row.signature then return end
   row.signature = nil
-  b:SetAttribute("type1", nil)
-  b:SetAttribute("macrotext1", nil)
-  b:SetAttribute("type2", nil)
-  b:SetAttribute("macrotext2", nil)
+  b:SetAttribute("*type1", nil)
+  b:SetAttribute("*macrotext1", nil)
+  b:SetAttribute("*type2", nil)
+  b:SetAttribute("*macrotext2", nil)
   b:SetAttribute("unit", nil)
   for k = 1, 4 do b:SetAttribute("hoverkey" .. k, nil) end
   b:Hide()
@@ -744,10 +744,11 @@ local function arm(row, binding)
   local signature = binding.target .. "|" .. binding.cast .. "|" .. table.concat(ui.keys, ",")
   if row.signature == signature then return end
   row.signature = signature
-  b:SetAttribute("type1", "macro")
-  b:SetAttribute("macrotext1", binding.target)
-  b:SetAttribute("type2", "macro")
-  b:SetAttribute("macrotext2", binding.cast)
+  -- Wildcards keep these working while Shift, Ctrl, or Alt is held.
+  b:SetAttribute("*type1", "macro")
+  b:SetAttribute("*macrotext1", binding.target)
+  b:SetAttribute("*type2", "macro")
+  b:SetAttribute("*macrotext2", binding.cast)
   -- A stable token on the frame lets the game treat it as that unit's frame.
   b:SetAttribute("unit", binding.kind == "ref" and binding.ref or nil)
   for k = 1, 4 do b:SetAttribute("hoverkey" .. k, ui.keys[k]) end
