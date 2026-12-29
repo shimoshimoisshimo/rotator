@@ -2,7 +2,7 @@
 
 Live priority HUD for **World of Warcraft: Forever** hunters and Fury warriors.
 
-Shows what to press next for Beast Mastery Turret ([toxickevinferm guide](https://toxickevinferm.github.io/hunter-guide/guide/?build=bm-turret), `turret-hawk`), for Marksmanship, for Survival Melee ([wowsims Forever](https://www.wowsims.com/forever/hunter/dps/) "Melee" rotation), and for Fury Warrior ([wowsims Forever](https://www.wowsims.com/forever/warrior/dps/) dual-wield and two-hand APLs). Display only — it never casts, targets, or clicks for you.
+Shows what to press next for Beast Mastery Turret ([toxickevinferm guide](https://toxickevinferm.github.io/hunter-guide/guide/?build=bm-turret), `turret-hawk`), for Marksmanship, for Survival Melee ([wowsims Forever](https://www.wowsims.com/forever/hunter/dps/) "Melee" rotation), and for Fury Warrior ([wowsims Forever](https://www.wowsims.com/forever/warrior/dps/) dual-wield and two-hand APLs). It never acts on its own. The only actions are on the Serpent Sting list, and they run only when you click a row or press your Sting key over one.
 
 Docs site (static, under `docs/`): enable **Settings → Pages → Deploy from a branch → `main` / `/docs`**.
 
@@ -67,7 +67,7 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 | Command | Effect |
 | --- | --- |
 | `/rotator` or `/rot` | Help |
-| `/rotator lock` / `unlock` | Lock or drag the plan HUD and next action icon. The tracking helper and Serpent Sting duration bar have their own locks in options |
+| `/rotator lock` / `unlock` | Lock or drag the plan HUD and next action icon. The tracking helper, Serpent Sting duration bar, and Sting list have their own locks in options |
 | `/rotator scale 50-200` | HUD scale percent |
 | `/rotator reset` | Default position, scale, lock |
 | `/rotator probe` | Start recording client readability to SavedVariables |
@@ -77,6 +77,7 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 | `/rotator fury` | Print Fury Warrior inputs: rage, stance, weapon, Sunder, Execute, current suggestion |
 | `/rotator mode auto\|melee\|ranged` | Survival Melee plan. `auto` (default) uses it when Survival has strictly the most points |
 | `/rotator sting [on\|off]` | Serpent Sting in the priority plan. No arg toggles. Works in combat. HUD shows a muted **STING OFF** while it is disabled. Also Esc → Options → AddOns → Rotator, Key Bindings → Rotator, or a `/rotator sting` macro |
+| `/rotator stinglist [on\|off\|lock\|unlock\|key <key>\|key auto]` | Show, hide, or move the per-mob Serpent Sting list, or choose the key that casts Sting on a hovered row |
 | `/rotator options` | Open the Rotator options panel (same as Esc → Options → AddOns → Rotator). Includes the next action icon and current/next action-bar border colors |
 | `/rotator binds` | Print action-bar keybinds for tracked spells |
 | `/rotator cdm` | Print Cooldown Manager tracked auras (Mark, Sting, Rapid Fire, Aspect, Trueshot) |
@@ -88,6 +89,8 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 
 - **Main icon and two queue icons** — one plan (ready vs dimmed wait; red wash OOR/deadzone; blue wash OOM; action-bar keybind). Each icon is what comes after you press the one before it. A ready spell is shown even if a higher one comes off cooldown later. Turn the plan HUD off with Esc → Options → AddOns → Rotator → HUD → Show HUD.
 - **Serpent Sting duration bar** — its own frame, independent of the plan HUD. It shows while Sting is on the current target, drains over the remaining duration from the last cast (15s by default), uses the refresh color in the last ~2 seconds, and hides when Sting falls off, resists, or the target is immune. Cooldown Manager Tracked Bars still only report up/down; if the bar is up but no cast was seen, the duration bar shows **up** with no countdown. Esc → Options → AddOns → Rotator → Serpent Sting duration bar: show/hide, lock (dim sample while unlocked for dragging), scale, skin, border, font, size, outline, bar / refresh / text / background colors, and whether the name and remaining time are shown. `/rotator preview` walks the same bar with no target. `/rotator reset` restores its default position.
+- **Serpent Sting list** — up to eight enemies with the Serpent Sting time left on each, drawn by the game's own aura display so it works in combat and in dungeons. A row without Sting shows **Needs Sting**. Each row has a number, health, raid marker, and target or focus outline, and the same number and a Sting indicator sit above that mob's nameplate. Hovering a row highlights its nameplate. Enemy nameplates must be on. Esc → Options → AddOns → Rotator → Serpent Sting list has the same show, lock, scale, and appearance options as the duration bar.
+- **Sting list clicks** — the game does not let addons target a nameplate's mob directly. Before combat, Rotator prepares each row with the mob's name (`/targetexact`), or with focus or a boss unit when that is the mob. Left-click targets it, right-click casts Serpent Sting on it, and your Serpent Sting key does the same while you hover the row. Mobs that share a name are marked `name*`, and a click may pick another of them. Rows marked `find`, such as mobs that join mid-fight or dungeon mobs whose names are hidden, highlight the mob's nameplate instead. On those rows your Sting key keeps its normal behavior. While clickable rows are on, rows keep their places during combat. For other mobs, point at the highlighted nameplate and use `/cast [@mouseover,harm,nodead][] Serpent Sting`.
 - **Next action icon** — optional large icon for the current press, near your character. Off by default under HUD; scale, cooldown number (font / size / outline / color), and the rest live under Next action appearance. Unlock the HUD to drag it.
 - **Tracking helper** — Improved Tracking cue as its own frame. Esc → Options → AddOns → Rotator → Tracking helper: show/hide, lock (dim ghost while unlocked for dragging), scale, and skin.
 - **Appearance** — skin (Classic, Flat, Dark, Blizzard), border (Normal, Thin, None), cooldown swipe or sweep, keybind font, size in pixels, outline, position, and whether the keybind is shown. Separate pages for the plan HUD and the next action icon. Esc → Options → AddOns → Rotator.

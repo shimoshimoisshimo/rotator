@@ -281,6 +281,45 @@ function Keybinds.Get(spellKey)
   return cache[spellKey]
 end
 
+--- Unabbreviated binding keys for the action buttons holding spellKey.
+function Keybinds.RawKeys(spellKey)
+  local keys, seen = {}, {}
+  local function add(command)
+    if not command or not GetBindingKey then return end
+    local a, b = ask(GetBindingKey, command)
+    for _, key in ipairs({ a, b }) do
+      if type(key) == "string" and key ~= "" and not isSecret(key) and not seen[key] then
+        seen[key] = true
+        keys[#keys + 1] = key
+      end
+    end
+  end
+  local page = C_ActionBar and ask(C_ActionBar.GetActionBarPage) or 1
+  if type(page) ~= "number" then page = 1 end
+  local want = Data.SPELL_NAMES and Data.SPELL_NAMES[spellKey]
+  for slot = 1, 72 do
+    local actionType, id = ask(GetActionInfo, slot)
+    local spellID
+    if actionType == "spell" then
+      spellID = id
+    elseif actionType == "macro" and id and not isSecret(id) then
+      spellID = ask(GetMacroSpell, id)
+    end
+    if spellID and not isSecret(spellID) then
+      local found = keyFromSpellID(spellID)
+      if not found and want and C_Spell and C_Spell.GetSpellName then
+        local name = ask(C_Spell.GetSpellName, spellID)
+        if type(name) == "string" and name:lower() == want:lower() then found = spellKey end
+      end
+      -- Only the visible main-bar page answers ACTIONBUTTON keys.
+      local visible = slot > 24 or math.floor((slot - 1) / 12) + 1 == page
+      if found == spellKey and visible then add(bindingCommandForSlot(slot)) end
+    end
+  end
+  if want then add("SPELL " .. want) end
+  return keys
+end
+
 function Keybinds.Debug()
   Keybinds.Refresh()
   local lines = {}

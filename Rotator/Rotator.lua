@@ -127,6 +127,7 @@ local function printHelp()
   print("  /rotator fury     — debug Fury Warrior inputs (rage, stance, Sunder, Execute)")
   print("  /rotator mode [auto|melee|ranged] — Survival melee plan; auto = Survival has the most points")
   print("  /rotator sting [on|off] — Serpent Sting in the plan (toggle; works in combat)")
+  print("  /rotator stinglist [on|off|lock|unlock|key <key>|key auto] — per-mob Serpent Sting list")
   print("  /rotator options  — open the Rotator options panel")
   print("  /rotator track    — debug tracking vs the target's creature type")
   print("  /rotator preview  — show the HUD and next action icon with no target")
@@ -278,6 +279,35 @@ local function onSlash(msg)
     else
       print("|cff00ff00Rotator:|r /rotator sting [on|off]  (no arg = toggle)")
     end
+  elseif cmd == "stinglist" then
+    local list = ns.StingList
+    if not (list and list.Set and ns.isHunter) then
+      print("|cff00ff00Rotator:|r the Sting list is for hunters.")
+      return
+    end
+    local arg, value = (rest or ""):match("^(%S*)%s*(.-)$")
+    arg = arg:lower()
+    local prefix = "|cff00ff00Rotator:|r "
+    if arg == "" or arg == "on" or arg == "off" then
+      local on = arg == "on" or (arg == "" and not list.Get("show"))
+      list.Set("show", on)
+      print(prefix .. "Sting list " .. (on and "on" or "off"))
+    elseif arg == "lock" or arg == "unlock" then
+      list.Set("locked", arg == "lock")
+      print(prefix .. (arg == "lock" and "Sting list locked" or "Sting list unlocked — drag it"))
+    elseif arg == "key" then
+      if value:lower() == "auto" then
+        list.SetHoverKey(nil)
+      elseif value ~= "" and not list.SetHoverKey(value) then
+        print(prefix .. "can't use that key. Try /rotator stinglist key F or SHIFT-F")
+        return
+      end
+      local keys = list.HoverKeys()
+      print(prefix .. "Sting list hover key: " .. (#keys > 0 and table.concat(keys, ", ") or "none"))
+    else
+      print(prefix .. "/rotator stinglist on | off | lock | unlock | key <key> | key auto")
+    end
+    if ns.Options and ns.Options.Refresh then pcall(ns.Options.Refresh) end
   elseif cmd == "options" or cmd == "option" or cmd == "config" then
     if ns.Options and ns.Options.Open then
       ns.Options.Open()
@@ -385,6 +415,7 @@ loader:SetScript("OnEvent", function(_, event, name)
     ns.State.Init()
     if ns.Keybinds and ns.Keybinds.Init then ns.Keybinds.Init() end
     ns.HUD.Init()
+    if ns.StingList and ns.StingList.Init then ns.StingList.Init() end
     if ns.TestMode and ns.TestMode.Init then ns.TestMode.Init() end
     if ns.isWarrior then
       print("|cff00ff00Rotator:|r Fury Warrior priority HUD ready. /rotator help")
