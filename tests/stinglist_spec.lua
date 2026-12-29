@@ -67,6 +67,73 @@ assert_eq(L.HoverKey("shift-f"), "SHIFT-F", "hover key normalized")
 assert_eq(L.HoverKey("BUTTON1"), nil, "left mouse button refused")
 assert_eq(L.HoverKey("CTRL-BUTTON2"), nil, "modified right mouse button refused")
 
+local shared = L.Binding(nil, "Enraged Apparition", true)
+assert_eq(L.Cue(shared, 2), "x2", "shared name shows its count")
+assert_eq(L.Cue(shared, 1), "name", "last copy drops the count")
+assert_eq(L.Cue(nil), "find", "unbound row cue")
+
+local N = ns.StingNames
+assert_eq(N.WhisperText("First Surname"), "/cw First-Surname rotst:%t", "whisper macro")
+assert_eq(N.WhisperMessage("rotst:Tormented Soul"), "Tormented Soul", "whisper names the target")
+assert_eq(N.WhisperMessage("rotst:<no target>"), nil, "no target is ignored")
+assert_eq(N.WhisperMessage("rotst:%t"), nil, "unfilled token is ignored")
+assert_eq(N.IsWhisper("hello"), false, "other whispers stay visible")
+assert_eq(N.PingText("nameplate3"), "/ping [@nameplate3] 1", "ping macro")
+local ping = "|A:ping_chat_attack:0:0:0:0|aAttack: %s"
+assert_eq(N.PingMessage("|A:ping_chat_attack:0:0:0:0|aAttack: Tormented Soul", { ping }), "Tormented Soul", "ping names the mob")
+assert_eq(N.KillMessage("Tormented Soul dies, you gain 120 experience. (+10 group bonus)",
+  { "%s dies, you gain %d experience. (+%d group bonus)" }), "Tormented Soul", "kill message names the mob")
+
+local learn = N.LearnBinding("nameplate1", N.WhisperText("First Surname"), N.PingText("nameplate1"))
+assert_eq(L.Cue(learn), "learn", "targeted unknown row offers learning")
+assert_eq(L.Cue(N.LearnBinding("nameplate2", nil, N.PingText("nameplate2"))), "?", "untargeted unknown row")
+assert_eq(L.Fits(learn, "Tormented Soul"), false, "learn rows are never reused in combat")
+
+local look = N.Look({ level = 20, kind = "elite", power = 0 })
+local other = N.Look({ level = 21, kind = "elite", power = 0 })
+local book = {}
+assert_eq(N.Learn(book, look, "Enraged Apparition"), true, "learn a name")
+assert_eq(N.Find(book, look), "Enraged Apparition", "same type reuses the name")
+assert_eq(N.Find(book, other), nil, "other type stays unknown")
+assert_eq(N.LearnFight(book, { [look] = true }, { Other = true }), false, "fight keeps a known name")
+assert_eq(N.LearnFight(book, { [other] = true }, { A = true, B = true }), false, "mixed fight teaches nothing")
+assert_eq(N.LearnFight(book, { [other] = true }, { ["Tormented Soul"] = true }), true, "single-type fight teaches a name")
+N.Learn(book, look, "Tormented Soul")
+local mixed, count = N.Find(book, look)
+assert_eq(mixed, nil, "mixed type is not reused")
+assert_eq(count, 2, "mixed type counts both names")
+
+local function frame(parent, kind)
+  local f = { parent = parent, kind = kind or "Frame", shown = true, alpha = 1, kids = {} }
+  function f:GetParent() return self.parent end
+  function f:IsShown() return self.shown end
+  function f:GetAlpha() return self.alpha end
+  function f:GetObjectType() return self.kind end
+  function f:GetChildren() return unpack(self.kids) end
+  function f:GetWidth() return 120 end
+  function f:GetHeight() return 12 end
+  function f:IsIgnoringParentAlpha() return false end
+  if parent then parent.kids[#parent.kids + 1] = f end
+  return f
+end
+local plate = frame()
+local box = frame(plate)
+plate.UnitFrame = frame(box)
+plate.UnitFrame.HealthBarsContainer = frame(plate.UnitFrame)
+local gameBar = frame(plate.UnitFrame.HealthBarsContainer, "StatusBar")
+plate.UnitFrame.healthBar = gameBar
+frame(frame(plate), "StatusBar")
+assert_eq(L.PlateBar(plate), gameBar, "badge follows a moved default bar")
+plate.UnitFrame.alpha = 0
+local custom = frame(plate)
+custom.health = frame(frame(custom), "StatusBar")
+assert_eq(L.PlateBar(plate), custom.health, "badge follows a nameplate addon's bar")
+plate.unitFrame = frame(plate)
+plate.unitFrame.Health = frame(plate.unitFrame, "StatusBar")
+assert_eq(L.PlateBar(plate), plate.unitFrame.Health, "badge follows a replacement unit frame")
+local bare = frame()
+assert_eq(L.PlateBar(bare), bare, "badge falls back to the plate")
+
 if failed > 0 then
   print(failed .. " failures")
   os.exit(1)

@@ -2,6 +2,7 @@ local ADDON_NAME, ns = ...
 
 local StingList = ns.StingList
 local Data = ns.Data
+local Names = ns.StingNames
 
 local WIDTH = 220
 local GAP = 4
@@ -44,9 +45,10 @@ local DEFAULTS = {
   clickable = true,
   hoverKey = true,
   nearby = true,
+  learnNames = true,
 }
 
-local ui = { rows = {}, order = {}, generation = {}, pending = false }
+local ui = { rows = {}, order = {}, generation = {}, pending = false, own = {} }
 local REFS = { "boss1", "boss2", "boss3", "boss4", "boss5", "arena1", "arena2", "arena3", "arena4", "arena5", "focus" }
 
 local function copyColor(c, default)
@@ -158,6 +160,49 @@ local function readableName(unit)
     if type(last) == "string" and last ~= "" then return first .. " " .. last end
   end
   return first
+end
+
+--- The name a row can use: the readable one, or one learned in this dungeon.
+local function rowName(unit)
+  local name = readableName(unit)
+  if name then return name, false end
+  if not Names then return nil end
+  local cache = ui.names
+  if cache and cache[unit] ~= nil then
+    local c = cache[unit]
+    if c then return c.name, c.reused end
+    return nil
+  end
+  local learned, reused = Names.For(unit)
+  if cache then cache[unit] = learned and { name = learned, reused = reused } or false end
+  return learned, reused
+end
+
+local function countNames()
+  local counts = {}
+  for n = 1, StingList.MAX_PLATES do
+    local unit = "nameplate" .. n
+    if yes(UnitExists, unit) and yes(UnitCanAttack, "player", unit) and not yes(UnitIsDead, unit) then
+      local name = rowName(unit)
+      if name then counts[name] = (counts[name] or 0) + 1 end
+    end
+  end
+  return counts
+end
+
+local function targetUnit()
+  if not yes(UnitExists, "target") then return nil end
+  local plate = plateFor("target")
+  for n = 1, StingList.MAX_PLATES do
+    local unit = "nameplate" .. n
+    if yes(UnitExists, unit) then
+      if plate then
+        if plateFor(unit) == plate then return unit end
+      elseif yes(UnitIsUnit, unit, "target") then
+        return unit
+      end
+    end
+  end
 end
 
 local function stingName()
@@ -431,6 +476,7 @@ end
 local function onEnter(row)
   if not row.unit then return end
   row.hovered = true
+  ui.dirty = true
   local cfg = db()
   if not GameTooltip then return end
   GameTooltip:SetOwner(row.frame, "ANCHOR_RIGHT")
@@ -438,9 +484,16 @@ local function onEnter(row)
   if cfg.clickable then
     local binding = row.armed and row.binding or nil
     GameTooltip:AddLine(StingList.Describe(binding), 0.9, 0.9, 0.9, true)
-    if binding and ui.keys and ui.keys[1] then
+    if binding and binding.kind == "learn" and Names and Names.Mixed(row.unit) then
+      GameTooltip:AddLine("Different mobs look like this one, so each needs learning on its own.", 0.95, 0.7, 0.3, true)
+    end
+    if binding and binding.reused then
+      GameTooltip:AddLine("Name reused from a similar mob in this dungeon.", 0.7, 0.7, 0.7, true)
+    end
+    local casts = binding and binding.kind ~= "learn"
+    if casts and ui.keys and ui.keys[1] then
       GameTooltip:AddLine("Press " .. ui.keys[1] .. " while hovering to cast Serpent Sting on it.", 0.6, 0.9, 0.6, true)
-    elseif not binding then
+    elseif not casts then
       GameTooltip:AddLine("Your Sting key still casts on your current target here.", 0.95, 0.7, 0.3, true)
     end
   else
@@ -451,10 +504,11 @@ end
 
 local function onLeave(row)
   row.hovered = false
+  ui.dirty = true
   if GameTooltip and GameTooltip:IsOwned(row.frame) then GameTooltip:Hide() end
 end
 
-local function afterClick(row)
+local function afterClick(row, button)
   local unit = row.unit
   local binding = row.armed and row.binding or nil
   if not unit then
@@ -466,16 +520,44 @@ local function afterClick(row)
     notify("Can't target #" .. row.index .. " from the list. Its nameplate is highlighted.")
     return
   end
+  if binding.kind == "learn" then
+    if button == "LeftButton" and not binding.target then
+      spotlight(row)
+      notify("Target #" .. row.index .. ", then click its row again to learn its name.")
+    elseif button == "RightButton" and not binding.cast then
+      notify("Pings are turned off here. Target #" .. row.index .. " and left-click its row.")
+    end
+    return
+  end
   local function check()
     if row.unit ~= unit then return end
-    if not sameUnit(unit, "target") then
-      spotlight(row)
-      if binding.shared then
-        notify("Picked another " .. binding.name .. ". Click again to cycle, or use the highlighted plate.")
-      else
-        notify("Couldn't target #" .. row.index .. ". Its nameplate is highlighted.")
+    local learned = binding.kind == "name" and Names and not readableName(unit)
+    if sameUnit(unit, "target") then
+      if learned then Names.Confirm(unit, binding.name) end
+      return
+    end
+    spotlight(row)
+    if binding.kind == "name" then
+      local other = targetUnit()
+      local otherName = other and rowName(other)
+      local copy = otherName == binding.name
+        or (learned and other and not otherName and Names.SameLook(unit, other))
+        or (binding.shared and not other and yes(UnitExists, "target"))
+      if copy then
+        local step = button == "RightButton" and "Left-click to step." or "Click again to step."
+        notify("Another " .. binding.name .. ". " .. step)
+        return
+      end
+      if learned and select(2, rowName(unit)) then
+        Names.Skip(unit)
+        ui.names = nil
+        notify(binding.name .. " didn't match #" .. row.index .. ". "
+          .. (inLockdown() and "Learn its name after combat." or "Learn its name on this row."))
+        ui.dirty = true
+        return
       end
     end
+    notify("Couldn't target #" .. row.index .. ". Its nameplate is highlighted.")
   end
   if C_Timer and C_Timer.After then C_Timer.After(0.05, check) else check() end
 end
@@ -502,6 +584,17 @@ local function buildBadge(row)
   badge.missing:SetAllPoints()
   badge:Hide()
   row.badge = badge
+
+  -- Outline drawn around the mob's visible nameplate bar while its row is highlighted.
+  local mark = newFrame(UIParent)
+  mark:SetFrameStrata("HIGH")
+  mark.fill = mark:CreateTexture(nil, "BACKGROUND")
+  mark.fill:SetAllPoints()
+  mark.fill:SetColorTexture(1, 0.85, 0.2, 0.25)
+  edges(mark, mark, 3, 1, 0.85, 0.2, 1)
+  mark:Hide()
+  row.mark = mark
+  ui.own[badge], ui.own[mark] = true, true
 end
 
 local function buildRow(index)
@@ -509,7 +602,7 @@ local function buildRow(index)
   local frame = CreateFrame("Button", nil, ui.root)
   row.frame = frame
   frame:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-  frame:SetScript("OnClick", function() afterClick(row) end)
+  frame:SetScript("OnClick", function(_, button) afterClick(row, button) end)
   frame:SetScript("OnEnter", function() onEnter(row) end)
   frame:SetScript("OnLeave", function() onLeave(row) end)
   silence(frame)
@@ -580,9 +673,14 @@ local function buildClick(row)
   button:RegisterForClicks("AnyDown", "AnyUp")
   button:SetScript("OnEnter", function() onEnter(row) end)
   button:SetScript("OnLeave", function() onLeave(row) end)
-  button:HookScript("PostClick", function(_, _, down)
+  button:HookScript("PreClick", function(_, which, down)
+    if down or not Names then return end
+    local binding = row.armed and row.binding
+    if binding and binding.kind == "learn" then Names.Begin(binding, which) end
+  end)
+  button:HookScript("PostClick", function(_, which, down)
     if down then return end
-    afterClick(row)
+    afterClick(row, which)
   end)
   if SecureHandlerWrapScript then
     pcall(SecureHandlerWrapScript, button, "OnEnter", ui.clicks, ENTER)
@@ -741,41 +839,37 @@ local function arm(row, binding)
     disarm(row)
     return
   end
-  local signature = binding.target .. "|" .. binding.cast .. "|" .. table.concat(ui.keys, ",")
+  local learn = binding.kind == "learn"
+  local keys = learn and {} or ui.keys
+  local signature = binding.kind .. "|" .. (binding.target or "") .. "|" .. (binding.cast or "") .. "|" .. table.concat(keys, ",")
   if row.signature == signature then return end
   row.signature = signature
   -- Wildcards keep these working while Shift, Ctrl, or Alt is held.
-  b:SetAttribute("*type1", "macro")
+  b:SetAttribute("*type1", binding.target and "macro" or nil)
   b:SetAttribute("*macrotext1", binding.target)
-  b:SetAttribute("*type2", "macro")
+  b:SetAttribute("*type2", binding.cast and "macro" or nil)
   b:SetAttribute("*macrotext2", binding.cast)
   -- A stable token on the frame lets the game treat it as that unit's frame.
   b:SetAttribute("unit", binding.kind == "ref" and binding.ref or nil)
-  for k = 1, 4 do b:SetAttribute("hoverkey" .. k, ui.keys[k]) end
+  for k = 1, 4 do b:SetAttribute("hoverkey" .. k, keys[k]) end
   b:Show()
 end
 
-local function prepareClicks(enabled)
+local function prepareClicks(enabled, fighting)
   if inLockdown() or not ui.clicks then return end
   local now = GetTime()
   if not ui.keys or not ui.keysAt or now - ui.keysAt > 2 then
     ui.keys, ui.keysAt = hoverKeys(), now
   end
-  local counts = {}
-  if enabled then
-    for n = 1, StingList.MAX_PLATES do
-      local unit = "nameplate" .. n
-      if yes(UnitExists, unit) and yes(UnitCanAttack, "player", unit) and not yes(UnitIsDead, unit) then
-        local name = readableName(unit)
-        if name then counts[name] = (counts[name] or 0) + 1 end
-      end
-    end
-  end
+  local counts = enabled and ui.counts or {}
   for _, row in ipairs(ui.rows) do
     local binding
     if enabled and row.unit then
-      local name = readableName(row.unit)
+      local name, reused = rowName(row.unit)
       binding = StingList.Binding(refFor(row.unit), name, name and (counts[name] or 0) > 1, stingName())
+      if binding and binding.kind == "name" then binding.reused = reused or nil end
+      -- Learning is only offered before combat.
+      if not binding and not fighting and Names then binding = Names.Binding(row.unit) end
     end
     arm(row, binding)
   end
@@ -783,7 +877,7 @@ end
 
 local function fits(binding, unit)
   if binding.kind == "ref" then return StingList.Fits(binding, nil, sameUnit(unit, binding.ref)) end
-  return StingList.Fits(binding, readableName(unit))
+  return StingList.Fits(binding, (rowName(unit)))
 end
 
 -- Painting -------------------------------------------------------------------
@@ -810,19 +904,35 @@ end
 local function hideBadge(row)
   local badge = row.badge
   if badge.unit then
-    badge.unit = nil
+    badge.unit, badge.bar = nil, nil
     bindAura(badge, nil)
     badge:Hide()
     badge:ClearAllPoints()
     badge:SetParent(UIParent)
+    row.mark:Hide()
+    row.mark:ClearAllPoints()
+    row.mark:SetParent(UIParent)
   end
+end
+
+local function anchorBadge(row, plate, bar)
+  local badge, mark = row.badge, row.mark
+  badge:ClearAllPoints()
+  mark:ClearAllPoints()
+  local ok = pcall(function()
+    badge:SetPoint("BOTTOM", bar, "TOP", 0, bar == plate and 18 or 20)
+    mark:SetPoint("TOPLEFT", bar, "TOPLEFT", -1, 1)
+    mark:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 1, -1)
+  end)
+  if not ok and bar ~= plate then anchorBadge(row, plate, plate) end
+  badge.bar = bar
 end
 
 local function paintBadge(row, now)
   local cfg = db()
-  local badge = row.badge
+  local badge, mark = row.badge, row.mark
   local unit = row.unit
-  local lit = row.hovered or (row.spotUntil and now < row.spotUntil)
+  local lit = (row.hovered or (row.spotUntil and now < row.spotUntil)) and true or false
   local plate = unit and (cfg.badges or lit) and plateFor(unit)
   if not plate then
     hideBadge(row)
@@ -831,13 +941,19 @@ local function paintBadge(row, now)
   local gen = ui.generation[unit]
   if badge.unit ~= unit or badge.gen ~= gen or badge:GetParent() ~= plate then
     badge:SetParent(plate)
-    badge:ClearAllPoints()
-    badge:SetPoint("BOTTOM", plate, "TOP", 0, 18)
-    badge.unit, badge.gen = unit, gen
+    mark:SetParent(plate)
+    anchorBadge(row, plate, StingList.PlateBar(plate, ui.own))
+    badge.unit, badge.gen, badge.checked = unit, gen, now
     bindAura(badge, unit, true)
+  elseif now - (badge.checked or 0) >= 1 then
+    -- Nameplate addons may attach or swap their bar after the plate appears.
+    badge.checked = now
+    local bar = StingList.PlateBar(plate, ui.own)
+    if bar ~= badge.bar then anchorBadge(row, plate, bar) end
   end
-  badge.glow:SetShown(lit and true or false)
-  badge:SetScale(lit and 1.6 or 1)
+  badge.glow:SetShown(lit)
+  mark:SetShown(lit)
+  badge:SetScale(lit and 1.3 or 1)
   badge:Show()
 end
 
@@ -882,11 +998,9 @@ local function paintRow(row, info, now)
 
   local cue = ""
   if cfg.clickable then
-    local binding = row.armed and row.binding
-    if not binding then cue = "find"
-    elseif binding.kind == "ref" then cue = binding.ref
-    elseif binding.shared then cue = "name*"
-    else cue = "name" end
+    local binding = row.armed and row.binding or nil
+    local copies = binding and binding.name and ui.counts and ui.counts[binding.name] or nil
+    cue = StingList.Cue(binding, copies)
   end
   row.cue:SetText(cue)
 
@@ -1060,11 +1174,13 @@ local function refresh(entering)
       if row.unit and row.gen ~= ui.generation[row.unit] then row.unit = nil end
     end
   end
+  ui.names = {}
+  ui.counts = cfg.clickable and countNames() or {}
   StingList.Assign(ui.rows, ui.order, frozen, fits)
   for _, row in ipairs(ui.rows) do row.gen = row.unit and ui.generation[row.unit] or nil end
   if not locked then
     ui.armedFight = cfg.clickable and cfg.locked
-    prepareClicks(ui.armedFight)
+    prepareClicks(ui.armedFight, fighting)
   end
 
   local last = 0
@@ -1083,6 +1199,7 @@ local function refresh(entering)
   local m = ui.metrics
   ui.status:ClearAllPoints()
   ui.status:SetPoint("TOPLEFT", ui.root, "TOPLEFT", 0, -last * m.step)
+  ui.names = nil
 end
 
 -- Public ---------------------------------------------------------------------
@@ -1221,5 +1338,6 @@ function StingList.Init()
       refresh()
     end
   end)
+  if Names then Names.Init(notify) end
   if not inLockdown() then build() end
 end

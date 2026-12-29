@@ -722,6 +722,10 @@ local function addStingListOptions(cat, layout)
     "While hovering a clickable row, your Serpent Sting key casts on that row's mob. Change the key with /rotator stinglist key.")
   check("nearby", "Include nearby enemies",
     "Also list nearby enemies that aren't fighting yet, including out of combat. Those rows are prepared for clicks when combat starts.")
+  check("learnNames", "Learn dungeon mob names",
+    "In dungeons, target an unknown mob before combat and left-click its row to learn its name quietly. "
+      .. "Right-click an unknown row to learn it with a ping instead. Similar mobs reuse the name. "
+      .. "Clear them with /rotator stinglist forget.")
   check("badges", "Show nameplate badges", "Shows each row's number and Sting indicator above that mob's nameplate.")
   if Settings.CreateDropdown and Settings.CreateControlTextContainer then
     local function dropdown(field, label, default, options, tooltip)

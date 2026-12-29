@@ -166,10 +166,29 @@ function StingList.Describe(binding)
   if binding.kind == "ref" then
     return "Left-click targets " .. binding.ref .. ". Right-click casts Serpent Sting on it."
   end
+  if binding.kind == "learn" then
+    local left = binding.target and "Left-click learns this mob's name quietly."
+      or "Target this mob, then left-click its row to learn its name quietly."
+    if binding.cast then
+      return left .. " Right-click pings it to learn the name, which your group can see."
+    end
+    return left
+  end
   if binding.shared then
-    return "Targets a mob named " .. binding.name .. " (several share this name). Right-click also casts Serpent Sting."
+    return "Left-click targets a mob named " .. binding.name .. " and steps to the next one on each click. "
+      .. "Right-click casts Serpent Sting on one of them."
   end
   return "Left-click targets " .. binding.name .. ". Right-click also casts Serpent Sting."
+end
+
+--- Short label on the right of a row. copies is how many mobs share its name.
+function StingList.Cue(binding, copies)
+  if not binding then return "find" end
+  if binding.kind == "ref" then return binding.ref end
+  if binding.kind == "learn" then return binding.target and "learn" or "?" end
+  if copies and copies > 1 then return "x" .. copies end
+  if binding.shared and copies == nil then return "x2" end
+  return "name"
 end
 
 --- Keys that are safe to borrow while hovering a row.
@@ -180,4 +199,146 @@ function StingList.HoverKey(key)
   local base = key:match("([^%-]+)$") or key
   if base == "BUTTON1" or base == "BUTTON2" or base == "ESCAPE" then return nil end
   return key
+end
+
+-- Nameplate bar ---------------------------------------------------------------
+
+local function secret(v)
+  if issecretvalue then
+    local ok, s = pcall(issecretvalue, v)
+    return ok and s == true
+  end
+  return false
+end
+
+local function field(t, key)
+  if t == nil or secret(t) or type(t) ~= "table" then return nil end
+  local ok, v = pcall(rawget, t, key)
+  if not ok or v == nil or secret(v) or type(v) ~= "table" then return nil end
+  return v
+end
+
+local function call(f, method, ...)
+  local ok, v = pcall(function(...) return f[method](f, ...) end, ...)
+  if not ok or v == nil or secret(v) then return nil end
+  return v
+end
+
+local function usable(f)
+  if not f or type(f.GetParent) ~= "function" then return false end
+  if f.IsForbidden and call(f, "IsForbidden") then return false end
+  if f.CanBeAccessedInContext and call(f, "CanBeAccessedInContext") == false then return false end
+  if f.IsAnchoringRestricted and call(f, "IsAnchoringRestricted") then return false end
+  return true
+end
+
+--- Whether f sits under plate. With shown, every frame on the way must be visible.
+local function under(f, plate, shown)
+  for _ = 1, 12 do
+    if f == nil or secret(f) then return false end
+    if f == plate then return true end
+    if shown then
+      if call(f, "IsShown") == false then return false end
+      local a = call(f, "GetAlpha")
+      if type(a) == "number" and a <= 0 then return false end
+      if call(f, "IsIgnoringParentAlpha") then
+        local p = call(f, "GetParent")
+        return p ~= nil and under(p, plate, false)
+      end
+    end
+    f = call(f, "GetParent")
+  end
+  return false
+end
+
+local function visible(f, plate)
+  return usable(f) and under(f, plate, true)
+end
+
+local BAR_KEYS = { "healthBar", "HealthBar", "health", "Health", "HealthBarsContainer", "healthbar" }
+
+local function namedBar(owner, plate)
+  if not owner then return nil end
+  for _, key in ipairs(BAR_KEYS) do
+    local bar = field(owner, key)
+    if bar and visible(bar, plate) then
+      local inner = field(bar, "healthBar")
+      if inner and visible(inner, plate) then return inner end
+      return bar
+    end
+  end
+end
+
+local function children(f)
+  local ok, list = pcall(function() return { f:GetChildren() } end)
+  return ok and list or {}
+end
+
+local function barSize(f)
+  local w, h = call(f, "GetWidth"), call(f, "GetHeight")
+  if type(w) ~= "number" or type(h) ~= "number" then return 1 end
+  if w < 20 or h < 2 or w > 600 or h > 80 or w < h * 2 then return nil end
+  return w * h
+end
+
+local function search(f, plate, depth, skip, best)
+  if depth > 4 or f == nil or secret(f) or skip[f] or not usable(f) then return best end
+  if call(f, "IsShown") == false then return best end
+  local a = call(f, "GetAlpha")
+  if type(a) == "number" and a <= 0 then return best end
+  local kind = call(f, "GetObjectType")
+  if kind == "AuraContainer" or kind == "AuraButton" then return best end
+  local named = namedBar(f, plate)
+  if named and not skip[named] then return { bar = named, size = math.huge } end
+  if kind == "StatusBar" then
+    local size = barSize(f)
+    if size and (not best or size > best.size) then best = { bar = f, size = size } end
+    return best
+  end
+  for _, child in ipairs(children(f)) do
+    best = search(child, plate, depth + 1, skip, best)
+    if best and best.size == math.huge then return best end
+  end
+  return best
+end
+
+--- The health bar a nameplate actually shows, including one drawn by a nameplate addon.
+-- skip holds frames to ignore, such as Rotator's own badges.
+function StingList.PlateBar(plate, skip)
+  skip = skip or {}
+  local custom = field(plate, "unitFrame")
+  local bar = custom and namedBar(custom, plate)
+  if bar then return bar end
+
+  local game = field(plate, "UnitFrame")
+  bar = game and namedBar(game, plate)
+  if bar then return bar end
+
+  -- Some addons expose their bar as a health-named field on the plate.
+  local ok, found = pcall(function()
+    for key, v in pairs(plate) do
+      if type(key) == "string" and key:lower():find("health", 1, true) and not secret(v) and type(v) == "table"
+        and visible(v, plate) then
+        return v
+      end
+    end
+  end)
+  if ok and found then return found end
+
+  local best
+  for _, child in ipairs(children(plate)) do
+    if not secret(child) and child ~= game then
+      best = search(child, plate, 1, skip, best)
+      if best and best.size == math.huge then break end
+    end
+  end
+  if best then return best.bar end
+
+  if custom and visible(custom, plate) then return custom end
+  if game and usable(game) and under(game, plate, false) then
+    local container = field(game, "HealthBarsContainer")
+    if container and usable(container) and under(container, plate, false) then return container end
+    return game
+  end
+  return plate
 end
