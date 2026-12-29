@@ -128,6 +128,7 @@ local function printHelp()
   print("  /rotator mode [auto|melee|ranged] — Survival melee plan; auto = Survival has the most points")
   print("  /rotator sting [on|off] — Serpent Sting in the plan (toggle; works in combat)")
   print("  /rotator stinglist [on|off|lock|unlock|key <key>|key auto] — per-mob Serpent Sting list")
+  print("  /rotator lab [next|prev|<test>|results|reset|forget] — try experimental Sting row clicks")
   print("  /rotator options  — open the Rotator options panel")
   print("  /rotator track    — debug tracking vs the target's creature type")
   print("  /rotator preview  — show the HUD and next action icon with no target")
@@ -308,6 +309,12 @@ local function onSlash(msg)
       print(prefix .. "/rotator stinglist on | off | lock | unlock | key <key> | key auto")
     end
     if ns.Options and ns.Options.Refresh then pcall(ns.Options.Refresh) end
+  elseif cmd == "lab" then
+    if not (ns.StingLab and ns.StingLab.Command and ns.isHunter) then
+      print("|cff00ff00Rotator:|r the Sting lab is for hunters.")
+      return
+    end
+    ns.StingLab.Command(rest)
   elseif cmd == "options" or cmd == "option" or cmd == "config" then
     if ns.Options and ns.Options.Open then
       ns.Options.Open()
@@ -416,6 +423,7 @@ loader:SetScript("OnEvent", function(_, event, name)
     if ns.Keybinds and ns.Keybinds.Init then ns.Keybinds.Init() end
     ns.HUD.Init()
     if ns.StingList and ns.StingList.Init then ns.StingList.Init() end
+    if ns.StingLab and ns.StingLab.Init then ns.StingLab.Init() end
     if ns.TestMode and ns.TestMode.Init then ns.TestMode.Init() end
     if ns.isWarrior then
       print("|cff00ff00Rotator:|r Fury Warrior priority HUD ready. /rotator help")
