@@ -5,6 +5,10 @@ local StingList = ns.StingList
 
 -- Pure rules for the per-mob Serpent Sting list. UI/StingList.lua draws them.
 StingList.MAX_ROWS = 8
+-- Spare rows carry clicks for enemies that may join after combat starts.
+StingList.MAX_SPARES = 3
+StingList.MAX_SLOTS = StingList.MAX_ROWS + StingList.MAX_SPARES
+StingList.REMEMBER = 60
 StingList.MAX_PLATES = 40
 StingList.MACRO_LIMIT = 255
 
@@ -91,7 +95,7 @@ end
 -- fits(binding, unit) says whether unit may take a freed armed row.
 function StingList.Assign(slots, order, frozen, fits)
   if not frozen then
-    for i, slot in ipairs(slots) do slot.unit = order[i] end
+    for i, slot in ipairs(slots) do slot.unit = i <= StingList.MAX_ROWS and order[i] or nil end
     return slots
   end
   local wanted, placed = {}, {}
@@ -113,10 +117,15 @@ function StingList.Assign(slots, order, frozen, fits)
         end
       end
       if not pick then
+        local unbound = 0
         for _, slot in ipairs(slots) do
-          if not slot.unit and not slot.binding then
-            pick = slot
-            break
+          if not slot.binding then
+            unbound = unbound + 1
+            if unbound > StingList.MAX_ROWS then break end
+            if not slot.unit then
+              pick = slot
+              break
+            end
           end
         end
       end
@@ -127,6 +136,33 @@ function StingList.Assign(slots, order, frozen, fits)
     end
   end
   return slots
+end
+
+--- Names to prepare spare rows for before combat.
+-- bound: names already on a row. visible: other enemies in view, one per enemy.
+-- recent: { [name] = lastSeen }.
+function StingList.Spares(bound, visible, recent, now, limit)
+  limit = limit or StingList.MAX_SPARES
+  local out, taken = {}, {}
+  for _, name in ipairs(bound or {}) do taken[name] = true end
+  local function add(name)
+    name = StingList.SafeName(name)
+    if name and #out < limit then
+      out[#out + 1] = name
+      taken[name] = true
+    end
+  end
+  for _, name in ipairs(visible or {}) do add(name) end
+  local remembered = {}
+  for name, seen in pairs(recent or {}) do
+    if not taken[name] and now - seen <= StingList.REMEMBER then remembered[#remembered + 1] = name end
+  end
+  table.sort(remembered, function(a, b)
+    if recent[a] ~= recent[b] then return recent[a] > recent[b] end
+    return a < b
+  end)
+  for _, name in ipairs(remembered) do add(name) end
+  return out
 end
 
 --- Short description of what a row's click does.

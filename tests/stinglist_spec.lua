@@ -56,6 +56,15 @@ assert_eq(slots[2].unit, "b", "frozen row stays put")
 assert_eq(slots[3].unit, "c", "newcomer takes an unbound row")
 assert_eq(slots[1].unit, "d", "matching name reuses a freed row")
 
+local spares = L.Spares({ "Wolf" }, { "Bear" }, { Wolf = 99, Boar = 98, Old = 0, Cat = 97 }, 100, 3)
+assert_eq(table.concat(spares, ","), "Bear,Boar,Cat", "spares prefer visible then recent names")
+assert_eq(#L.Spares({}, {}, { Old = 0 }, 100, 3), 0, "old names are forgotten")
+
+local many, names = {}, {}
+for i = 1, L.MAX_SLOTS do many[i] = {}; names[i] = "u" .. i end
+L.Assign(many, names, false)
+assert_eq(many[L.MAX_ROWS + 1].unit, nil, "listed rows stay capped")
+
 assert_eq(L.HoverKey("shift-f"), "SHIFT-F", "hover key normalized")
 assert_eq(L.HoverKey("BUTTON1"), nil, "left mouse button refused")
 assert_eq(L.HoverKey("CTRL-BUTTON2"), nil, "modified right mouse button refused")
