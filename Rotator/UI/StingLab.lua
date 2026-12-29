@@ -6,7 +6,7 @@ local H = StingList.Helpers
 local Data = ns.Data
 
 local isSecret, ask, yes = H.isSecret, H.ask, H.yes
-local plateFor, sameUnit, readableName = H.plateFor, H.sameUnit, H.readableName
+local plateFor, readableName = H.plateFor, H.readableName
 
 local WIDTH, ROW_H, STEP = 300, 30, 33
 local ROWS = Lab.ROWS
@@ -20,7 +20,7 @@ local COLORS = {
 }
 local LABELS = { worked = "WORKED", failed = "FAILED", check = "UNCLEAR" }
 
-local ui = { plates = {}, allies = {}, statics = {}, pins = {}, badges = {}, gen = {} }
+local ui = { plates = {}, allies = {}, statics = {}, badges = {}, gen = {}, fight = {} }
 
 local function db()
   RotatorDB = RotatorDB or {}
@@ -30,7 +30,12 @@ local function db()
     RotatorDB.stingLab = cfg
   end
   cfg.results = type(cfg.results) == "table" and cfg.results or {}
+  if cfg.round ~= Lab.ROUND then
+    if next(cfg.results) then cfg.previous = cfg.results end
+    cfg.results, cfg.round = {}, Lab.ROUND
+  end
   cfg.names = type(cfg.names) == "table" and cfg.names or {}
+  cfg.recent = type(cfg.recent) == "table" and cfg.recent or {}
   cfg.mode = Lab.Find(cfg.mode) and cfg.mode or "control"
   return cfg
 end
@@ -79,6 +84,7 @@ end
 local function learn(name, source)
   if isSecret(name) or type(name) ~= "string" then return false end
   if Lab.Remember(names(), name, source) then ui.namesDirty = true end
+  if ui.collecting and source ~= "quest" then Lab.Remember(ui.fight, name, source) end
   return true
 end
 
@@ -150,13 +156,35 @@ local function learnSeen()
     if yes(UnitExists, unit) and yes(UnitCanAttack, "player", unit) and not yes(UnitIsPlayer, unit)
       and yes(UnitAffectingCombat, unit) then
       local name = readableName(unit)
-      if name then
-        local known = false
-        for _, n in ipairs(names()) do if n.name == name then known = true break end end
-        if not known then learn(name, "seen") end
+      if name then learn(name, "seen") end
+    end
+  end
+end
+
+local function nearbyNames()
+  local out, seen = {}, {}
+  for n = 1, StingList.MAX_PLATES do
+    local unit = "nameplate" .. n
+    if yes(UnitExists, unit) and yes(UnitCanAttack, "player", unit) and not yes(UnitIsDead, unit)
+      and not yes(UnitIsPlayer, unit) then
+      local name = readableName(unit)
+      if name and not seen[name] then
+        seen[name] = true
+        out[#out + 1] = { name = name, source = "nearby", unit = unit }
       end
     end
   end
+  return out
+end
+
+local function unitNamed(name)
+  for _, e in ipairs(nearbyNames()) do
+    if e.name == name then return e.unit end
+  end
+end
+
+local function pickNames()
+  return Lab.Pick(nearbyNames(), db().recent[zone()], names())
 end
 
 -- Results ----------------------------------------------------------------------
@@ -166,13 +194,14 @@ local function paintTally()
   ui.tally:SetText("So far: " .. Lab.Summary(db().results[mode().id]))
 end
 
-local function report(id, verdict, detail)
+local function report(id, verdict, detail, side, where)
   local combat = locked()
-  Lab.Tally(db().results, id, verdict, detail, combat)
+  Lab.Tally(db().results, id, verdict, detail, combat, side)
   local m = Lab.Find(id)
+  local tag = side and (" [" .. side .. (where and (" " .. where) or "") .. "]") or ""
   local c = COLORS[verdict]
   local hex = string.format("|cff%02x%02x%02x", c[1] * 255, c[2] * 255, c[3] * 255)
-  say(m.title .. ": " .. hex .. LABELS[verdict] .. "|r " .. detail .. (combat and " (in combat)" or ""))
+  say(m.title .. tag .. ": " .. hex .. LABELS[verdict] .. "|r " .. detail .. (combat and " (in combat)" or ""))
   if ui.result and mode().id == id then
     ui.result:SetTextColor(c[1], c[2], c[3])
     ui.result:SetText(LABELS[verdict] .. ": " .. detail)
@@ -187,18 +216,6 @@ local function note(text)
 end
 
 -- Spell and action lookups -----------------------------------------------------
-
-local function stingSlot()
-  local want = H.stingName():lower()
-  for slot = 1, 180 do
-    local ok, kind, id = pcall(GetActionInfo, slot)
-    if ok and kind == "spell" and id and not isSecret(id) then
-      if Data.STING_IDS[id] then return slot end
-      local name = C_Spell and ask(C_Spell.GetSpellName, id)
-      if type(name) == "string" and name:lower() == want then return slot end
-    end
-  end
-end
 
 local function petSlot()
   for i = 1, (NUM_PET_ACTION_SLOTS or 10) do
@@ -284,7 +301,7 @@ local CYCLE = [[
   self:SetAttribute("*macrotext2", self:GetAttribute("cc" .. i))
 ]]
 
-local ATTRS = { "type", "macrotext", "action", "marker" }
+local ATTRS = { "type", "macrotext", "action", "marker", "spell" }
 
 local function clearActions(b)
   for _, attr in ipairs(ATTRS) do
@@ -307,45 +324,69 @@ end
 local function snapshot(row, button)
   local id = mode().id
   local unit = row.unit
+  if not unit and row.name then unit = unitNamed(row.name) end
   local s = {
     id = id, unit = unit, right = button == "RightButton",
     name = row.name, gen = unit and ui.gen[unit],
     primed = yes(SpellIsTargeting),
-    hadTarget = yes(UnitExists, "target"),
     targetName = readableName("target"),
+    focusName = readableName("focus"),
+    petName = readableName("pettarget"),
     petOut = yes(UnitExists, "pet"),
+    targetPlate = yes(UnitExists, "target") and plateFor("target") or nil,
   }
   if unit then
+    s.plate = plateFor(unit)
     s.mobName = readableName(unit)
     s.target = compare(unit, "target")
-    s.focus = compare(unit, "focus")
     s.pet = compare(unit, "pettarget")
-    s.victim = yes(UnitExists, unit .. "target")
-    s.chain = yes(UnitExists, unit .. "targettarget")
-    if id == "chain" then
-      s.assistBefore = compare(unit .. "target", "target")
-      s.chainBefore = compare(unit .. "targettarget", "target")
-    end
     local ok, index = pcall(GetRaidTargetIndex, unit)
     s.marked = ok and (isSecret(index) or index ~= nil)
   end
   return s
 end
 
+local function reached(s, other)
+  if s.plate then
+    if not yes(UnitExists, other) then return false end
+    local plate = plateFor(other)
+    if plate then return plate == s.plate end
+  end
+  return compare(s.unit, other)
+end
+
+local function uiError(s)
+  local e = ui.err
+  if e and e.at >= s.at and e.text then return " Game said: " .. e.text end
+  return ""
+end
+
 local function judge(s)
   local id, unit = s.id, s.unit
-  local function out(v, d) report(id, v, d) end
-  local function cast()
-    local sent = ui.sent
-    local fresh = sent and sent.at >= s.at
+  local side = s.right and "right" or "left"
+  local where = id == "allies" and unit or nil
+  local function out(v, d)
+    if v ~= "worked" then d = d .. uiError(s) end
+    report(id, v, d, side, where)
+  end
+  local sent = ui.sent and ui.sent.at >= s.at and ui.sent or nil
+  local function cast(mobName)
     out(Lab.JudgeCast({
-      sent = fresh and true or false,
+      sent = sent ~= nil,
       wasTarget = s.target,
-      nowTarget = unit and compare(unit, "target"),
-      sentName = fresh and sent.name or nil,
-      mobName = s.mobName or s.name,
+      nowTarget = unit and reached(s, "target"),
+      sentName = sent and sent.name or nil,
+      mobName = mobName or s.mobName,
       targetName = s.targetName,
     }))
+  end
+  local function byName(name, other, before)
+    if before == name then return out("check", "It was already " .. name .. ". Clear it and try again.") end
+    if not yes(UnitExists, other) then return out("failed", "Found no " .. name .. ".") end
+    local now = readableName(other)
+    if now == name then return out("worked", "Reached " .. name .. ".") end
+    if now then return out("failed", other .. " is " .. now .. ".") end
+    return out("check", "Check that " .. other .. " is " .. name .. ".")
   end
   if unit and s.gen ~= ui.gen[unit] then return out("check", "That mob's nameplate went away.") end
 
@@ -355,46 +396,51 @@ local function judge(s)
     if s.right then return out(marked and "failed" or "worked", marked and "Marker stayed." or "Marker cleared.") end
     if s.marked then return out("check", "Already marked. Right-click to clear it.") end
     return out(marked and "worked" or "failed", marked and "Marker placed on that mob." or "No marker appeared.")
-  elseif id == "focus" then
-    return out(Lab.Judge(s.focus, compare(unit, "focus")))
   elseif id == "pet" then
-    if not s.petOut then return out("check", "Summon your pet first.") end
-    return out(Lab.Judge(s.pet, compare(unit, "pettarget")))
-  elseif id == "attack" or id == "spelling" then
-    return out(Lab.Judge(s.target, compare(unit, "target")))
-  elseif id == "action" then
-    return cast()
+    if not s.petOut then return note("Summon your pet first.") end
+    return out(Lab.Judge(s.pet, reached(s, "pettarget")))
   elseif id == "pending" then
-    if not s.primed then return out("check", "Click Prime Sting first.") end
+    if not s.primed then return note("Click Prime Sting first, then click a row while the cursor waits.") end
     return cast()
-  elseif id == "chain" then
-    if s.right then
-      if not s.chain then return out("check", "That mob has no target's target right now.") end
-      return out(Lab.Judge(s.chainBefore, compare(unit .. "targettarget", "target")))
-    end
-    if not s.victim then return out("check", "That mob is not attacking anyone.") end
-    return out(Lab.Judge(s.assistBefore, compare(unit .. "target", "target")))
   elseif id == "allies" then
     if s.right then return cast() end
-    return out(Lab.Judge(s.target, compare(unit, "target")))
-  elseif id == "names" or id == "cycle" or id == "nametoken" then
-    local name = s.name
-    if id == "cycle" then name = ui.cycleNames and ui.cycleNames[s.cycle or 0] end
-    if not name then return end
-    if s.right then
-      local sent = ui.sent
-      if not (sent and sent.at >= s.at) then return out("failed", "No cast went out for " .. name .. ".") end
-      if sent.name then
-        if sent.name == name then return out("worked", "Cast went to " .. name .. ".") end
-        return out("failed", "Cast went to " .. sent.name .. ".")
-      end
-      return out("check", "A cast went out. Check that it hit " .. name .. ".")
+    return out(Lab.Judge(s.target, reached(s, "target")))
+  end
+
+  local name = s.name
+  if id == "cycle" then name = ui.cycleNames and ui.cycleNames[s.cycle or 0] end
+  if not name then return end
+  if id == "namecast" then
+    if not s.right then return byName(name, "target", s.targetName) end
+    if not sent then return out("failed", "No cast went out for " .. name .. ".") end
+    if s.targetName == name then return out("check", "Your target was already " .. name .. ". Target another mob first.") end
+    if sent.name == name then return out("worked", "Cast went to " .. name .. ".") end
+    if sent.name then return out("failed", "Cast went to " .. sent.name .. ".") end
+    return out("check", "A cast went out. Check that it hit " .. name .. ".")
+  elseif id == "namefocus" then
+    if not s.right then return byName(name, "focus", s.focusName) end
+    if not yes(UnitExists, "focus") then return out("failed", "Could not focus " .. name .. ".") end
+    if not sent then return out("failed", "Focused, but no cast went out.") end
+    if sent.name and sent.name ~= name then return out("failed", "Cast went to " .. sent.name .. ".") end
+    if sent.name then return out("worked", "Cast on " .. name .. " through focus.") end
+    return out("check", "A cast went out. Check that it hit " .. name .. ".")
+  elseif id == "namepet" then
+    if not s.right then
+      if not s.petOut then return note("Summon your pet first.") end
+      return byName(name, "pettarget", s.petName)
     end
-    if not yes(UnitExists, "target") then return out("failed", "Found no " .. name .. ".") end
-    local now = readableName("target")
-    if now == name then return out("worked", "Targeted " .. name .. ".") end
-    if now then return out("failed", "Target is " .. now .. ".") end
-    return out("check", "Check that your target is " .. name .. ".")
+    if not yes(UnitExists, "target") then return out("failed", "Assist found no target.") end
+    local plate = plateFor("target")
+    if plate and plate == s.targetPlate then return out("failed", "Target did not change.") end
+    return out("worked", "Assist changed your target.")
+  elseif id == "names" or id == "cycle" then
+    if not s.right then return byName(name, "target", s.targetName) end
+    if not sent then return out("failed", "No cast went out for " .. name .. ".") end
+    if sent.name then
+      if sent.name == name then return out("worked", "Cast went to " .. name .. ".") end
+      return out("failed", "Cast went to " .. sent.name .. ".")
+    end
+    return out("check", "A cast went out. Check that it hit " .. name .. ".")
   end
 end
 
@@ -411,8 +457,7 @@ local function onPostClick(row, button, down)
   row.attempt = nil
   if not s then return end
   if s.id == "cycle" then s.cycle = row.frame:GetAttribute("cyclei") end
-  if s.unit and not yes(UnitExists, s.unit) then return end
-  local delay = (s.id == "pet" and 0.6) or 0.25
+  local delay = (s.id == "pet" or s.id == "namepet") and 0.6 or 0.25
   after(delay, function() judge(s) end)
 end
 
@@ -535,51 +580,15 @@ local function startLive(h, list)
   SecureHandlerExecute(h, LAYOUT)
 end
 
--- Pinning ----------------------------------------------------------------------
-
-local function unpin(row)
-  local plate = row.pinned
-  row.pinned, row.unit = nil, nil
-  if plate then
-    pcall(function()
-      plate:ClearAllPoints()
-      if row.parent and plate:GetParent() ~= row.parent then plate:SetParent(row.parent) end
-    end)
-  end
-  row.parent = nil
-end
-
-local function pin(row, unit)
-  local plate = plateFor(unit)
-  if not plate then return false end
-  row.unit = unit
-  row.parent = plate:GetParent()
-  local ok, err = pcall(function()
-    plate:ClearAllPoints()
-    plate:SetPoint("CENTER", row.frame, "CENTER", 0, 0)
-  end)
-  if not ok then
-    ok, err = pcall(function()
-      plate:SetParent(row.frame)
-      plate:ClearAllPoints()
-      plate:SetPoint("CENTER", row.frame, "CENTER", 0, 0)
-    end)
-  end
-  row.pinned = plate
-  if not ok then
-    unpin(row)
-    if not ui.pinError then
-      ui.pinError = true
-      report("pin", "failed", "The game refused to move the nameplate.")
-    end
-    return false
-  end
-  return true
-end
-
 -- Mode switching ---------------------------------------------------------------
 
-local function arm()
+local function nameSignature(list)
+  local parts = {}
+  for _, e in ipairs(list) do parts[#parts + 1] = e.name end
+  return table.concat(parts, "|")
+end
+
+local function arm(quiet)
   local m = mode()
   resetLive(ui.plateHeader, ui.plates)
   resetLive(ui.allyHeader, ui.allies)
@@ -591,21 +600,12 @@ local function arm()
     row.frame:Hide()
     row.name, row.unit = nil, nil
   end
-  for _, row in ipairs(ui.pins) do
-    unpin(row)
-    row.frame:Hide()
-  end
-  ui.pinError = nil
   ui.keys = hoverKeys()
   local spell = H.stingName()
-  local ctx = { spell = spell, slot = stingSlot(), petSlot = petSlot() }
-  note("Try it on a row. Green means it worked, red means it failed.")
+  local ctx = { spell = spell, petSlot = petSlot() }
+  if not quiet then note("Try it on a row. Green means it worked, red means it failed.") end
 
   if m.kind == "plate" then
-    if m.id == "action" and not ctx.slot then
-      note("Put Serpent Sting itself (not a macro) on an action bar, then pick this test again.")
-      return
-    end
     for i, row in ipairs(ui.plates) do
       ctx.marker = (i - 1) % 8 + 1
       setActions(row.frame, Lab.Actions(m.id, row.unit, ctx))
@@ -613,7 +613,9 @@ local function arm()
     startLive(ui.plateHeader, ui.plates)
     if m.id == "pending" then
       ui.prime:SetAttribute("*type1", "macro")
-      ui.prime:SetAttribute("*macrotext1", "/cleartarget\n/cast [@none] " .. spell)
+      ui.prime:SetAttribute("*macrotext1", "/cleartarget\n/cast " .. spell)
+      ui.prime:SetAttribute("*type2", "macro")
+      ui.prime:SetAttribute("*macrotext2", "/cleartarget\n/cast [@none] " .. spell)
       ui.prime:Show()
     end
   elseif m.kind == "ally" then
@@ -621,15 +623,13 @@ local function arm()
       setActions(row.frame, Lab.Actions(m.id, row.unit, ctx))
     end
     startLive(ui.allyHeader, ui.allies)
-  elseif m.kind == "pin" then
-    note("Hover a row. If the mob lights up as your mouseover, it worked.")
   else
-    learnMeter()
     learnQuests()
-    local list = names()
+    local list = pickNames()
+    ui.nameSig = nameSignature(list)
     ui.namesDirty = false
     if #list == 0 then
-      note("No names learned here yet. Fight a pull, or add one with /rotator lab name <mob name>.")
+      note("No mob names here yet. Fight a pull, or add one with /rotator lab name <mob name>.")
       return
     end
     ui.staticHeader:Show()
@@ -639,7 +639,7 @@ local function arm()
       ui.cycleNames = {}
       for _, entry in ipairs(list) do
         local left, right = Lab.Actions("cycle", nil, { spell = spell, name = entry.name })
-        if left and #ui.cycleNames < ROWS then
+        if left then
           local i = #ui.cycleNames + 1
           ui.cycleNames[i] = entry.name
           b:SetAttribute("ct" .. i, left.macrotext)
@@ -654,32 +654,20 @@ local function arm()
       b:Show()
       return
     end
-    local usable = 0
-    for i = 1, ROWS do
-      local entry = list[i]
-      if not entry then break end
+    for i, entry in ipairs(list) do
       local row = ui.statics[i]
       local left, right = Lab.Actions(m.id, nil, { spell = spell, name = entry.name })
       if left then
         setActions(row.frame, left, right)
         row.name, row.source = entry.name, entry.source
         row.frame:Show()
-        if m.kind == "nametoken" then
-          local exists = yes(UnitExists, entry.name)
-          local cond = ask(SecureCmdOptionParse, "[@" .. entry.name .. ",exists]yes;no")
-          row.token = exists or cond == "yes"
-          if row.token then usable = usable + 1 end
-        end
       end
     end
-    if m.kind == "nametoken" then
-      if usable > 0 then report("nametoken", "worked", usable .. " names answered as unit tokens.")
-      else report("nametoken", "failed", "No learned name answered as a unit token.") end
-    elseif ui.meter then
+    if m.id == "names" and ui.meter and not quiet then
       local r = ui.meter
-      if r.missing then note("Damage meter is unavailable. Using other learned names.")
-      elseif r.blocked then note("Damage meter data was hidden. Using other learned names.")
-      else note(string.format("Damage meter: %d names read, %d hidden.", r.found, r.hidden)) end
+      if r.missing then note("Damage meter is unavailable.")
+      elseif r.blocked then note("Damage meter data was hidden.")
+      else note(string.format("Damage meter after the last fight: %d names read, %d hidden.", r.found, r.hidden)) end
     end
   end
 end
@@ -735,7 +723,11 @@ local function placeBadge(i, unit, lit)
   if b.plate ~= plate then
     b:SetParent(plate)
     b:ClearAllPoints()
-    b:SetPoint("RIGHT", plate, "LEFT", -4, 0)
+    local frame = rawget(plate, "UnitFrame")
+    local bar = frame and rawget(frame, "HealthBarsContainer")
+    if not (bar and pcall(b.SetPoint, b, "RIGHT", bar, "LEFT", -30, 0)) then
+      b:SetPoint("RIGHT", plate, "LEFT", -4, 0)
+    end
     b.plate = plate
   end
   b:SetScale(lit and 1.6 or 1)
@@ -756,59 +748,6 @@ local function paintUnit(row, slot)
     row.shownGen = gen
   end
   placeBadge(slot, unit, row.hovered)
-end
-
-local function paintPins()
-  local used = {}
-  for _, row in ipairs(ui.pins) do
-    if row.unit then
-      if not yes(UnitExists, row.unit) or plateFor(row.unit) ~= row.pinned then
-        unpin(row)
-      else
-        used[row.unit] = true
-      end
-    end
-  end
-  if not ui.pinError then
-    local n = 1
-    for _, row in ipairs(ui.pins) do
-      if not row.unit then
-        while n <= StingList.MAX_PLATES do
-          local unit = "nameplate" .. n
-          n = n + 1
-          if not used[unit] and yes(UnitExists, unit) and yes(UnitCanAttack, "player", unit) and not yes(UnitIsDead, unit) then
-            if pin(row, unit) then used[unit] = true end
-            break
-          end
-        end
-        if ui.pinError then break end
-      end
-    end
-  end
-  for i, row in ipairs(ui.pins) do
-    if row.unit then
-      row.frame:Show()
-      row.number:SetText(tostring(i))
-      local ok, name = pcall(UnitName, row.unit)
-      if ok then pcall(row.label.SetText, row.label, name) end
-      row.cue:SetText(row.unit)
-      local over = row.frame:IsMouseOver()
-      if over and not row.over then
-        row.overAt = GetTime()
-        row.judged = false
-      end
-      row.over = over
-      if over and not row.judged and GetTime() - row.overAt > 0.4 then
-        row.judged = true
-        local hit = compare(row.unit, "mouseover")
-        if hit then report("pin", "worked", "The pinned nameplate answered the mouse.")
-        elseif hit == nil then report("pin", "check", "Look whether the mob is highlighted.")
-        else report("pin", "failed", "Hovering the row did not reach the mob.") end
-      end
-    else
-      row.frame:Hide()
-    end
-  end
 end
 
 local function refresh()
@@ -835,11 +774,15 @@ local function refresh()
     else
       ui.empty:Hide()
     end
-  elseif m.kind == "pin" then
-    ui.empty:Hide()
-    paintPins()
   else
     ui.empty:Hide()
+    if not locked() then
+      local now = GetTime()
+      if not ui.namesAt or now - ui.namesAt > 1 then
+        ui.namesAt = now
+        if nameSignature(pickNames()) ~= ui.nameSig then arm(true) end
+      end
+    end
     for i, row in ipairs(ui.statics) do
       if row.frame:IsShown() and row.name then
         row.number:SetText(tostring(i))
@@ -850,8 +793,7 @@ local function refresh()
           row.cue:SetText(nextI .. "/" .. n)
         else
           row.label:SetText(row.name)
-          if m.kind == "nametoken" then row.cue:SetText(row.token and "token ok" or "no token")
-          else row.cue:SetText(row.source or "") end
+          row.cue:SetText(row.source or "")
         end
       end
     end
@@ -937,14 +879,6 @@ local function build()
     row.frame:SetPoint("TOPLEFT", ui.staticHeader, "TOPLEFT", 0, -(i - 1) * STEP)
     row.area:Hide()
     ui.statics[i] = row
-    local p = {}
-    local f = CreateFrame("Frame", nil, root)
-    H.silence(f)
-    decorate(p, f)
-    p.area:Hide()
-    f:SetPoint("TOPLEFT", root, "TOPLEFT", 10, -TOP - (i - 1) * STEP)
-    f:Hide()
-    ui.pins[i] = p
   end
   SecureHandlerWrapScript(ui.statics[1].frame, "OnClick", ui.staticHeader, CYCLE)
 
@@ -964,10 +898,12 @@ local function build()
   prime:SetText("Prime Sting")
   prime:RegisterForClicks("AnyUp")
   prime:SetAttribute("useOnKeyDown", false)
-  prime:HookScript("PostClick", function()
+  prime:HookScript("PostClick", function(_, button)
+    local at = GetTime()
     after(0.1, function()
       if yes(SpellIsTargeting) then note("Sting is waiting for a target. Click a row.")
-      else report("pending", "check", "Sting did not wait for a target.") end
+      elseif button == "LeftButton" then note("Sting did not wait for a target. Try right-clicking Prime Sting." .. uiError({ at = at }))
+      else note("Sting did not wait for a target." .. uiError({ at = at })) end
     end)
   end)
   prime:Hide()
@@ -983,7 +919,6 @@ local function shutdown()
   resetLive(ui.allyHeader, ui.allies)
   ui.staticHeader:Hide()
   ui.prime:Hide()
-  for _, row in ipairs(ui.pins) do unpin(row) row.frame:Hide() end
   for i = 1, ROWS do if ui.badges[i] then placeBadge(i, nil) end end
   ui.root:Hide()
 end
@@ -1035,7 +970,19 @@ function Lab.PrintResults()
   say("results")
   for i, m in ipairs(Lab.MODES) do
     local r = results[m.id]
-    print(string.format("  %d. %s (%s): %s", i, m.title, m.id, Lab.Summary(r)))
+    local sides = Lab.Sides(r)
+    print(string.format("  %d. %s (%s): %s%s", i, m.title, m.id, Lab.Summary(r), sides and (" [" .. sides .. "]") or ""))
+  end
+end
+
+function Lab.PrintPrevious()
+  local results = db().previous or {}
+  say("first round results")
+  for _, m in ipairs(Lab.RETIRED) do
+    print(string.format("  %s: %s", m.title, Lab.Summary(results[m.id])))
+  end
+  for _, m in ipairs(Lab.MODES) do
+    if results[m.id] then print(string.format("  %s: %s", m.title, Lab.Summary(results[m.id]))) end
   end
 end
 
@@ -1055,15 +1002,20 @@ function Lab.Command(rest)
   elseif arg == "next" then Lab.Shift(1)
   elseif arg == "prev" then Lab.Shift(-1)
   elseif arg == "results" or arg == "list" then Lab.PrintResults()
+  elseif arg == "previous" then Lab.PrintPrevious()
   elseif arg == "clear" then Lab.ClearResults()
   elseif arg == "name" then
     local name = StingList.SafeName(value)
     if not name then say("Try /rotator lab name Defias Thug") return end
     learn(name, "typed")
+    local recent = db().recent
+    recent[zone()] = recent[zone()] or {}
+    Lab.Remember(recent[zone()], name, "typed")
     say("Added " .. name .. " for " .. zone() .. ".")
     if ui.root and ui.root:IsShown() and not locked() then apply(mode().id) end
   elseif arg == "forget" then
     db().names[zone()] = {}
+    db().recent[zone()] = nil
     say("Forgot the names learned in " .. zone() .. ".")
     if ui.root and ui.root:IsShown() and not locked() then apply(mode().id) end
   else
@@ -1077,7 +1029,7 @@ function Lab.Init()
   ui.events = events
   for _, event in ipairs({
     "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-    "CHAT_MSG_COMBAT_XP_GAIN", "CHAT_MSG_MONSTER_SAY", "CHAT_MSG_MONSTER_YELL", "CHAT_MSG_MONSTER_EMOTE",
+    "UI_ERROR_MESSAGE", "CHAT_MSG_COMBAT_XP_GAIN", "CHAT_MSG_MONSTER_SAY", "CHAT_MSG_MONSTER_YELL", "CHAT_MSG_MONSTER_EMOTE",
   }) do
     pcall(events.RegisterEvent, events, event)
   end
@@ -1085,6 +1037,8 @@ function Lab.Init()
   events:SetScript("OnEvent", function(_, event, a, b)
     if event == "UNIT_SPELLCAST_SENT" then
       ui.sent = { at = GetTime(), name = (not isSecret(b) and type(b) == "string" and b ~= "") and b or nil }
+    elseif event == "UI_ERROR_MESSAGE" then
+      ui.err = { at = GetTime(), text = (not isSecret(b) and type(b) == "string") and b or nil }
     elseif event == "NAME_PLATE_UNIT_ADDED" or event == "NAME_PLATE_UNIT_REMOVED" then
       if a and not isSecret(a) then ui.gen[a] = (ui.gen[a] or 0) + 1 end
     elseif event == "CHAT_MSG_COMBAT_XP_GAIN" then
@@ -1097,13 +1051,21 @@ function Lab.Init()
         learn(b, "chat")
       end
     elseif event == "PLAYER_REGEN_DISABLED" then
-      learnSeen()
-      if ui.root and ui.root:IsShown() and ui.namesDirty and not locked() then
+      if ui.root and ui.root:IsShown() and not locked() then
         local kind = mode().kind
-        if kind == "name" or kind == "cycle" or kind == "nametoken" then apply(mode().id) end
+        if (kind == "name" or kind == "cycle") and nameSignature(pickNames()) ~= ui.nameSig then arm(true) end
       end
+      ui.fight, ui.collecting = {}, true
+      learnSeen()
     elseif event == "PLAYER_REGEN_ENABLED" then
       learnMeter()
+      local fight = ui.fight
+      if #fight > 0 then db().recent[zone()] = fight end
+      after(2, function()
+        if ui.fight ~= fight then return end
+        ui.collecting = false
+        if #fight > 0 then db().recent[zone()] = fight end
+      end)
       if ui.pendingClose then
         ui.pendingClose, ui.pendingMode = nil, nil
         shutdown()
@@ -1113,7 +1075,7 @@ function Lab.Init()
         Lab.Open(id)
       elseif ui.root and ui.root:IsShown() then
         local kind = mode().kind
-        if kind == "name" or kind == "cycle" or kind == "nametoken" then apply(mode().id) end
+        if kind == "name" or kind == "cycle" then apply(mode().id) end
       end
     end
   end)

@@ -12,19 +12,20 @@ local function assert_eq(a, b, msg)
   end
 end
 
-assert_eq(select(2, Lab.Find("focus")), 2, "find by id")
+assert_eq(select(2, Lab.Find("namecast")), 2, "find by id")
 assert_eq(Lab.Find("1").id, "control", "find by number")
 assert_eq(Lab.Step(1, -1), #Lab.MODES, "wraps backwards")
 assert_eq(Lab.Step(#Lab.MODES, 1), 1, "wraps forwards")
 
 for _, m in ipairs(Lab.MODES) do
-  if m.kind ~= "pin" then
-    local left, right = Lab.Actions(m.id, "nameplate1", { slot = 3, name = "Defias Thug" })
-    assert_eq(left ~= nil and right ~= nil and left.type ~= nil and right.type ~= nil, true, m.id .. " has actions")
-  end
+  local left, right = Lab.Actions(m.id, "nameplate1", { name = "Defias Thug" })
+  assert_eq(left ~= nil and right ~= nil and left.type ~= nil and right.type ~= nil, true, m.id .. " has actions")
 end
-assert_eq(Lab.Actions("action", "nameplate1", {}), nil, "action needs a slot")
-assert_eq(Lab.Actions("nametoken", nil, { name = "a,b" }), nil, "comma name rejected")
+assert_eq(Lab.Actions("namecast", nil, { name = "a,b" }), nil, "comma name rejected")
+assert_eq(select(2, Lab.Actions("namecast", nil, { name = "Wolf" })).macrotext, "/cast [@Wolf] Serpent Sting", "cast by name")
+assert_eq(Lab.Pick({ { name = "Wolf" } }, { { name = "Bear" } })[1].name, "Wolf", "nearby names first")
+assert_eq(Lab.Pick({}, { { name = "Bear" } }, { { name = "Boar" } })[1].name, "Bear", "last fight next")
+assert_eq(Lab.Pick({}, nil, { { name = "Boar" } })[1].name, "Boar", "older names last")
 
 assert_eq((Lab.Judge(false, true)), "worked", "judge worked")
 assert_eq((Lab.Judge(false, false)), "failed", "judge failed")
@@ -50,7 +51,8 @@ assert_eq(list[1].name, "Wolf", "newest first")
 assert_eq(#list, 2, "no duplicates")
 
 local results = {}
-Lab.Tally(results, "focus", "worked", "ok", true)
+Lab.Tally(results, "focus", "worked", "ok", true, "left")
+assert_eq(Lab.Sides(results.focus), "left 1/0/0", "side tally")
 assert_eq(results.focus.combatWorked, 1, "combat tally")
 assert_eq(Lab.Summary(nil), "not tried", "empty summary")
 

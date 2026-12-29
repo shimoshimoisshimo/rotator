@@ -14,7 +14,19 @@ Lab.ALLIES = {
   "partypet1target", "partypet2target", "partypet3target", "partypet4target",
   "focus", "focustarget",
   "boss1", "boss2", "boss3", "boss4", "boss5",
-  "softenemy", "anyenemy",
+}
+
+Lab.ROUND = 2
+
+-- First-round tests that failed in game. Their results stay viewable.
+Lab.RETIRED = {
+  { id = "focus", title = "Focus bridge" },
+  { id = "attack", title = "Start attack bridge" },
+  { id = "action", title = "Action bar cast" },
+  { id = "chain", title = "Assist and chained tokens" },
+  { id = "spelling", title = "Other token spellings" },
+  { id = "pin", title = "Pin the nameplate" },
+  { id = "nametoken", title = "Name as a unit token" },
 }
 
 Lab.MODES = {
@@ -23,52 +35,36 @@ Lab.MODES = {
     how = "Left-click a row to put a raid marker on that mob. Right-click clears it. This one is known to work.",
   },
   {
-    id = "focus", title = "Focus bridge", kind = "plate",
-    how = "Left-click tries to set the mob as focus. Right-click tries /focus with the nameplate token.",
+    id = "namecast", title = "Cast Sting by name", kind = "name",
+    how = "Target a different mob, then right-click a row or press your Sting key over it to try /cast [@name] Sting. Left-click tries /startattack name.",
+  },
+  {
+    id = "namefocus", title = "Focus by name", kind = "name",
+    how = "Left-click tries /focus name. Right-click focuses that name and casts Sting on focus, leaving your target alone.",
+  },
+  {
+    id = "namepet", title = "Pet attack by name", kind = "name",
+    how = "Needs your pet out. Left-click tries /petattack name. Right-click tries /assist name.",
+  },
+  {
+    id = "names", title = "Learned mob names", kind = "name",
+    how = "Rows use nearby mob names, or names from your last fight where names are hidden. Left-click targets, right-click casts Sting.",
+  },
+  {
+    id = "cycle", title = "Name cycle button", kind = "cycle",
+    how = "One button steps through the same names. Left-click targets the next name, right-click also casts Sting.",
+  },
+  {
+    id = "allies", title = "Ally and boss targets", kind = "ally",
+    how = "Rows show your pet's, party's, focus, and boss targets. Left-click targets. Right-click or your Sting key casts Sting.",
   },
   {
     id = "pet", title = "Pet attack bridge", kind = "plate",
     how = "Needs your pet out. Left-click tries /petattack on the mob. Right-click tries the pet bar's Attack action.",
   },
   {
-    id = "attack", title = "Start attack bridge", kind = "plate",
-    how = "Click a row to try /startattack on the mob. This starts a fight if it works.",
-  },
-  {
-    id = "action", title = "Action bar cast", kind = "plate",
-    how = "Click a row to fire your Serpent Sting action bar slot at that mob. Pick a mob you are not targeting.",
-  },
-  {
     id = "pending", title = "Pending spell target", kind = "plate",
-    how = "Click Prime Sting so the cursor waits for a target, then click a row.",
-  },
-  {
-    id = "chain", title = "Assist and chained tokens", kind = "plate",
-    how = "Left-click tries to assist the mob (targets whoever it attacks). Right-click tries the mob's target's target.",
-  },
-  {
-    id = "spelling", title = "Other token spellings", kind = "plate",
-    how = "Left-click tries /target [@nameplateN,nodead]. Right-click tries /targetexact nameplateN.",
-  },
-  {
-    id = "pin", title = "Pin the nameplate", kind = "pin",
-    how = "Tries to move each real nameplate onto its row. Hover a row to test it. If plates look wrong afterwards, /reload.",
-  },
-  {
-    id = "allies", title = "Ally and boss targets", kind = "ally",
-    how = "Rows show your pet's, party's, and bosses' targets. Left-click targets. Right-click or your Sting key casts Sting.",
-  },
-  {
-    id = "names", title = "Learned mob names", kind = "name",
-    how = "Rows use mob names learned from the damage meter, XP messages, mob chat, and quests. Left-click targets, right-click casts Sting.",
-  },
-  {
-    id = "cycle", title = "Name cycle button", kind = "cycle",
-    how = "One button steps through the learned names in combat. Left-click targets the next name, right-click also casts Sting.",
-  },
-  {
-    id = "nametoken", title = "Name as a unit token", kind = "nametoken",
-    how = "Checks whether a mob's name works as a unit token. Click a row to try casting Sting at that name directly.",
+    how = "Click Prime Sting so the cursor waits for a target, then click a row. If it does not wait, right-click Prime Sting.",
   },
 }
 
@@ -91,49 +87,40 @@ local function macro(text)
   return { type = "macro", macrotext = text }
 end
 
---- Secure actions for one row. ctx: spell, slot, petSlot, marker, name.
+--- Secure actions for one row. ctx: spell, petSlot, marker, name.
 function Lab.Actions(id, unit, ctx)
   ctx = ctx or {}
   local spell = ctx.spell or "Serpent Sting"
+  local name = StingList.SafeName(ctx.name)
   local left, right
   if id == "control" then
     left = { type = "raidtarget", action = "set", marker = ctx.marker or 1 }
     right = { type = "raidtarget", action = "clear", marker = ctx.marker or 1 }
-  elseif id == "focus" then
-    left = { type = "focus" }
-    right = macro("/focus " .. unit)
   elseif id == "pet" then
     left = macro("/petattack [@" .. unit .. "]")
     right = { type = "pet", action = ctx.petSlot or 1 }
-  elseif id == "attack" then
-    left = macro("/startattack [@" .. unit .. "]")
-    right = macro("/startattack " .. unit)
-  elseif id == "action" then
-    if not ctx.slot then return nil end
-    left = { type = "action", action = ctx.slot }
-    right = left
   elseif id == "pending" then
     left = { type = "target" }
     right = left
-  elseif id == "chain" then
-    left = { type = "assist" }
-    right = macro("/target [@" .. unit .. "targettarget]")
-  elseif id == "spelling" then
-    left = macro("/target [@" .. unit .. ",nodead]")
-    right = macro("/targetexact " .. unit)
   elseif id == "allies" then
-    local cond = "[@" .. unit .. ",harm,nodead]"
-    left = macro("/target " .. cond)
-    right = macro("/cast " .. cond .. " " .. spell)
+    left = { type = "target" }
+    right = { type = "spell", spell = spell }
   elseif id == "names" or id == "cycle" then
-    local binding = StingList.Binding(nil, ctx.name, false, spell)
+    local binding = StingList.Binding(nil, name, false, spell)
     if not binding then return nil end
     left, right = macro(binding.target), macro(binding.cast)
-  elseif id == "nametoken" then
-    local name = StingList.SafeName(ctx.name)
+  elseif id == "namecast" then
     if not name or name:find(",") then return nil end
-    left = macro("/target [@" .. name .. "]")
+    left = macro("/startattack " .. name)
     right = macro("/cast [@" .. name .. "] " .. spell)
+  elseif id == "namefocus" then
+    if not name then return nil end
+    left = macro("/focus " .. name)
+    right = macro("/clearfocus\n/focus " .. name .. "\n/cast [@focus,harm,nodead] " .. spell)
+  elseif id == "namepet" then
+    if not name then return nil end
+    left = macro("/petattack " .. name)
+    right = macro("/assist " .. name)
   else
     return nil
   end
@@ -141,6 +128,26 @@ function Lab.Actions(id, unit, ctx)
     if a.macrotext and #a.macrotext > StingList.MACRO_LIMIT then return nil end
   end
   return left, right
+end
+
+--- Names to put on rows: nearby mobs when their names are readable, else the last fight's.
+function Lab.Pick(nearby, recent, learned)
+  local out, seen = {}, {}
+  local function add(list)
+    for _, e in ipairs(list or {}) do
+      local name = StingList.SafeName(e.name)
+      if name and not seen[name] and #out < Lab.ROWS then
+        seen[name] = true
+        out[#out + 1] = { name = name, source = e.source }
+      end
+    end
+  end
+  add(nearby)
+  if #out > 0 then return out end
+  add(recent)
+  if #out > 0 then return out end
+  add(learned)
+  return out
 end
 
 --- Judge a targeting-style attempt. before/after: whether the checked unit was the row's mob.
@@ -214,10 +221,16 @@ function Lab.Remember(list, name, source)
   return not known
 end
 
-function Lab.Tally(results, id, verdict, detail, combat)
+function Lab.Tally(results, id, verdict, detail, combat, side)
   local r = results[id] or { worked = 0, failed = 0, check = 0 }
   results[id] = r
   r[verdict] = (r[verdict] or 0) + 1
+  if side then
+    r.sides = r.sides or {}
+    local t = r.sides[side] or { worked = 0, failed = 0, check = 0 }
+    r.sides[side] = t
+    t[verdict] = (t[verdict] or 0) + 1
+  end
   r.last = verdict
   r.detail = detail
   r.combat = combat and true or false
@@ -230,4 +243,14 @@ function Lab.Summary(r)
   local text = string.format("%d worked, %d failed, %d unclear", r.worked or 0, r.failed or 0, r.check or 0)
   if (r.combatWorked or 0) > 0 then text = text .. " (" .. r.combatWorked .. " in combat)" end
   return text
+end
+
+function Lab.Sides(r)
+  if not r or not r.sides then return nil end
+  local parts = {}
+  for _, side in ipairs({ "left", "right" }) do
+    local t = r.sides[side]
+    if t then parts[#parts + 1] = string.format("%s %d/%d/%d", side, t.worked, t.failed, t.check) end
+  end
+  return table.concat(parts, ", ")
 end
