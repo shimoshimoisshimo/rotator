@@ -8,17 +8,9 @@ local StingList = ns.StingList
 Lab.ROWS = 8
 Lab.MAX_NAMES = 24
 
-Lab.ALLIES = {
-  "pettarget",
-  "party1target", "party2target", "party3target", "party4target",
-  "partypet1target", "partypet2target", "partypet3target", "partypet4target",
-  "focus", "focustarget",
-  "boss1", "boss2", "boss3", "boss4", "boss5",
-}
+Lab.ROUND = 3
 
-Lab.ROUND = 2
-
--- First-round tests that failed in game. Their results stay viewable.
+-- Earlier tests. Their results stay viewable.
 Lab.RETIRED = {
   { id = "focus", title = "Focus bridge" },
   { id = "attack", title = "Start attack bridge" },
@@ -27,6 +19,14 @@ Lab.RETIRED = {
   { id = "spelling", title = "Other token spellings" },
   { id = "pin", title = "Pin the nameplate" },
   { id = "nametoken", title = "Name as a unit token" },
+  { id = "namecast", title = "Cast Sting by name" },
+  { id = "namefocus", title = "Focus by name" },
+  { id = "namepet", title = "Pet attack by name" },
+  { id = "names", title = "Learned mob names" },
+  { id = "cycle", title = "Name cycle button" },
+  { id = "allies", title = "Ally and boss targets" },
+  { id = "pet", title = "Pet attack bridge" },
+  { id = "pending", title = "Pending spell target" },
 }
 
 Lab.MODES = {
@@ -35,36 +35,24 @@ Lab.MODES = {
     how = "Left-click a row to put a raid marker on that mob. Right-click clears it. This one is known to work.",
   },
   {
-    id = "namecast", title = "Cast Sting by name", kind = "name",
-    how = "Target a different mob, then right-click a row or press your Sting key over it to try /cast [@name] Sting. Left-click tries /startattack name.",
+    id = "marker", title = "Name from a raid marker", kind = "plate",
+    how = "Before combat, left-click a row to mark its mob. If the marker message names it, that row then targets (left) and casts Sting (right).",
   },
   {
-    id = "namefocus", title = "Focus by name", kind = "name",
-    how = "Left-click tries /focus name. Right-click focuses that name and casts Sting on focus, leaving your target alone.",
+    id = "ping", title = "Name from a ping or emote", kind = "plate",
+    how = "Before combat, left-click a row to ping its mob or right-click to point at it. A revealed name then targets (left) and casts Sting (right).",
   },
   {
-    id = "namepet", title = "Pet attack by name", kind = "name",
-    how = "Needs your pet out. Left-click tries /petattack name. Right-click tries /assist name.",
+    id = "traits", title = "Match names by traits", kind = "plate",
+    how = "Rows guess their name from level, type, and power. Left-click targets, right-click casts. A miss before combat moves that row to the next guess.",
   },
   {
-    id = "names", title = "Learned mob names", kind = "name",
-    how = "Rows use nearby mob names, or names from your last fight where names are hidden. Left-click targets, right-click casts Sting.",
+    id = "present", title = "Learned mobs nearby", kind = "name",
+    how = "Lists learned mobs the game says are nearby by creature ID. Left-click targets, right-click casts Sting.",
   },
   {
-    id = "cycle", title = "Name cycle button", kind = "cycle",
-    how = "One button steps through the same names. Left-click targets the next name, right-click also casts Sting.",
-  },
-  {
-    id = "allies", title = "Ally and boss targets", kind = "ally",
-    how = "Rows show your pet's, party's, focus, and boss targets. Left-click targets. Right-click or your Sting key casts Sting.",
-  },
-  {
-    id = "pet", title = "Pet attack bridge", kind = "plate",
-    how = "Needs your pet out. Left-click tries /petattack on the mob. Right-click tries the pet bar's Attack action.",
-  },
-  {
-    id = "pending", title = "Pending spell target", kind = "plate",
-    how = "Click Prime Sting so the cursor waits for a target, then click a row. If it does not wait, right-click Prime Sting.",
+    id = "probe", title = "Identity probe", kind = "plate",
+    how = "Left-click a row to print what the game reveals about that mob. Right-click tries to pass its hidden name into a button attribute.",
   },
 }
 
@@ -87,7 +75,7 @@ local function macro(text)
   return { type = "macro", macrotext = text }
 end
 
---- Secure actions for one row. ctx: spell, petSlot, marker, name.
+--- Secure actions for one row. ctx: spell, marker, name, ping, emote.
 function Lab.Actions(id, unit, ctx)
   ctx = ctx or {}
   local spell = ctx.spell or "Serpent Sting"
@@ -96,31 +84,23 @@ function Lab.Actions(id, unit, ctx)
   if id == "control" then
     left = { type = "raidtarget", action = "set", marker = ctx.marker or 1 }
     right = { type = "raidtarget", action = "clear", marker = ctx.marker or 1 }
-  elseif id == "pet" then
-    left = macro("/petattack [@" .. unit .. "]")
-    right = { type = "pet", action = ctx.petSlot or 1 }
-  elseif id == "pending" then
-    left = { type = "target" }
-    right = left
-  elseif id == "allies" then
-    left = { type = "target" }
-    right = { type = "spell", spell = spell }
-  elseif id == "names" or id == "cycle" then
+  elseif id == "marker" or id == "ping" or id == "traits" then
+    local binding = name and StingList.Binding(nil, name, false, spell)
+    if binding then
+      left, right = macro("/cleartarget\n/targetexact " .. name), macro(binding.cast)
+    elseif id == "ping" then
+      left = macro("/ping [@" .. unit .. "] " .. (ctx.ping or "1"))
+      right = macro((ctx.emote or "/point") .. " " .. unit)
+    else
+      left = { type = "raidtarget", action = "set", marker = ctx.marker or 1 }
+      right = { type = "raidtarget", action = "clear", marker = ctx.marker or 1 }
+    end
+  elseif id == "present" then
     local binding = StingList.Binding(nil, name, false, spell)
     if not binding then return nil end
-    left, right = macro(binding.target), macro(binding.cast)
-  elseif id == "namecast" then
-    if not name or name:find(",") then return nil end
-    left = macro("/startattack " .. name)
-    right = macro("/cast [@" .. name .. "] " .. spell)
-  elseif id == "namefocus" then
-    if not name then return nil end
-    left = macro("/focus " .. name)
-    right = macro("/clearfocus\n/focus " .. name .. "\n/cast [@focus,harm,nodead] " .. spell)
-  elseif id == "namepet" then
-    if not name then return nil end
-    left = macro("/petattack " .. name)
-    right = macro("/assist " .. name)
+    left, right = macro("/cleartarget\n/targetexact " .. name), macro(binding.cast)
+  elseif id == "probe" then
+    left, right = {}, {}
   else
     return nil
   end
@@ -128,51 +108,6 @@ function Lab.Actions(id, unit, ctx)
     if a.macrotext and #a.macrotext > StingList.MACRO_LIMIT then return nil end
   end
   return left, right
-end
-
---- Names to put on rows: nearby mobs when their names are readable, else the last fight's.
-function Lab.Pick(nearby, recent, learned)
-  local out, seen = {}, {}
-  local function add(list)
-    for _, e in ipairs(list or {}) do
-      local name = StingList.SafeName(e.name)
-      if name and not seen[name] and #out < Lab.ROWS then
-        seen[name] = true
-        out[#out + 1] = { name = name, source = e.source }
-      end
-    end
-  end
-  add(nearby)
-  if #out > 0 then return out end
-  add(recent)
-  if #out > 0 then return out end
-  add(learned)
-  return out
-end
-
---- Judge a targeting-style attempt. before/after: whether the checked unit was the row's mob.
-function Lab.Judge(before, after)
-  if before then return "check", "It was already that mob. Clear it and try again." end
-  if after == nil then return "check", "The game hid the answer here. Look at the screen." end
-  if after then return "worked", "Reached that mob." end
-  return "failed", "Nothing changed."
-end
-
---- Judge a cast attempt.
--- c.sent: a cast went out. c.wasTarget: the mob was your target before.
--- c.nowTarget: the mob is your target after. c.sentName, c.mobName, c.targetName: readable names.
-function Lab.JudgeCast(c)
-  if not c.sent then return "failed", "No cast went out." end
-  if c.wasTarget then return "check", "That mob was already your target. Pick another mob." end
-  if c.nowTarget then return "worked", "Cast and targeted that mob." end
-  if c.sentName and c.mobName then
-    if c.sentName ~= c.mobName then return "failed", "Cast went to " .. c.sentName .. "." end
-    if c.targetName == c.mobName then
-      return "check", "Your target has the same name. Watch the Sting bar on the row."
-    end
-    return "worked", "Cast went to " .. c.mobName .. "."
-  end
-  return "check", "A cast went out. Watch whether the row's Sting bar fills."
 end
 
 --- Turn a Blizzard format string into a pattern that captures its first %s.
@@ -248,9 +183,228 @@ end
 function Lab.Sides(r)
   if not r or not r.sides then return nil end
   local parts = {}
-  for _, side in ipairs({ "left", "right" }) do
+  for _, side in ipairs({ "left", "right", "marker", "ping", "emote" }) do
     local t = r.sides[side]
     if t then parts[#parts + 1] = string.format("%s %d/%d/%d", side, t.worked, t.failed, t.check) end
   end
   return table.concat(parts, ", ")
+end
+
+--- Strip color codes, textures, and links so a name inside chat text can be used.
+function Lab.Plain(text)
+  if type(text) ~= "string" then return nil end
+  text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:]*:", ""):gsub("|r", "")
+  text = text:gsub("|T.-|t", ""):gsub("|A.-|a", "")
+  text = text:gsub("|H.-|h(.-)|h", "%1")
+  return (text:match("^%s*(.-)%s*$"))
+end
+
+--- Capture every argument of a Blizzard format string, in argument order.
+function Lab.Fields(text, fmt)
+  if type(text) ~= "string" or type(fmt) ~= "string" then return nil end
+  local order, out, i, n = {}, {}, 1, 0
+  while i <= #fmt do
+    local s, e, pos, kind = fmt:find("^%%(%d)%$([sd])", i)
+    if not s then
+      s, e, kind = fmt:find("^%%([sd])", i)
+      pos = nil
+    end
+    if s then
+      n = n + 1
+      order[#order + 1] = tonumber(pos) or n
+      out[#out + 1] = kind == "d" and "(%d+)" or "(.+)"
+      i = e + 1
+    else
+      out[#out + 1] = (fmt:sub(i, i):gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"))
+      i = i + 1
+    end
+  end
+  if n == 0 then return nil end
+  local caps = { text:match("^" .. table.concat(out) .. "$") }
+  if #caps == 0 then return nil end
+  local fields = {}
+  for k, v in ipairs(caps) do fields[order[k]] = v end
+  return fields
+end
+
+--- Name and marker index from the chat line that announces a raid marker.
+function Lab.MarkerMessage(text, fmt)
+  fmt = fmt or "|Hplayer:%s|h[%s]|h sets |TInterface\\TargetingFrame\\UI-RaidTargetingIcon_%d:0|t on %s."
+  local f = Lab.Fields(text, fmt)
+  if not f and type(text) == "string" then
+    f = Lab.Fields((text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")), fmt)
+  end
+  if not f then return nil end
+  return StingList.SafeName(Lab.Plain(f[4])), tonumber(f[3])
+end
+
+--- Name from a ping chat line.
+function Lab.PingMessage(text, formats)
+  for _, fmt in ipairs(formats or {}) do
+    local f = Lab.Fields(text, fmt)
+    local name = f and StingList.SafeName(Lab.Plain(f[1]))
+    if name then return name end
+  end
+end
+
+--- Name from an emote line such as "You point at Defias Thug."
+function Lab.EmoteMessage(text, target, sender)
+  target = StingList.SafeName(Lab.Plain(target))
+  if target and target ~= sender then return target end
+  if type(text) ~= "string" then return nil end
+  local name = text:match("^You point at (.+)%.$") or text:match("^You wave at (.+)%.$")
+  return StingList.SafeName(Lab.Plain(name))
+end
+
+-- Traits -----------------------------------------------------------------------
+
+local TRAITS = { "level", "kind", "power", "flags", "faction", "widget" }
+local WEIGHT = { level = 3, kind = 2, power = 2, flags = 1, faction = 1, widget = 1 }
+
+function Lab.Signature(t)
+  local parts = {}
+  for _, k in ipairs(TRAITS) do parts[#parts + 1] = tostring(t[k] or "") end
+  parts[#parts + 1] = table.concat(t.buffs or {}, ",")
+  return table.concat(parts, ":")
+end
+
+--- How alike two trait sets are. Higher is closer.
+function Lab.Score(a, b)
+  local score = 0
+  for _, k in ipairs(TRAITS) do
+    if a[k] ~= nil and b[k] ~= nil then
+      score = score + (a[k] == b[k] and WEIGHT[k] or -WEIGHT[k])
+    end
+  end
+  if a.buffs and b.buffs then
+    local seen = {}
+    for _, id in ipairs(a.buffs) do seen[id] = true end
+    for _, id in ipairs(b.buffs) do
+      if seen[id] then score = score + 3 end
+    end
+  end
+  return score
+end
+
+function Lab.Mob(mobs, name)
+  local m = mobs[name]
+  if type(m) ~= "table" then
+    m = {}
+    mobs[name] = m
+  end
+  m.traits = type(m.traits) == "table" and m.traits or {}
+  return m
+end
+
+function Lab.Pair(mobs, name, t)
+  name = StingList.SafeName(name)
+  if not name or not t then return false end
+  local m = Lab.Mob(mobs, name)
+  local sig = Lab.Signature(t)
+  local entry = m.traits[sig]
+  if not entry then
+    local count, oldest = 0, nil
+    for k, e in pairs(m.traits) do
+      count = count + 1
+      if not oldest or (e.n or 0) < (m.traits[oldest].n or 0) then oldest = k end
+    end
+    if count >= 8 and oldest then m.traits[oldest] = nil end
+    entry = { t = t, n = 0 }
+    m.traits[sig] = entry
+  end
+  entry.n = entry.n + 1
+  if t.kind then m.kind = m.kind or t.kind end
+  return true
+end
+
+--- Pair a finished fight's names with the traits seen on the mobs in it.
+-- seen: list of trait tables. fought: list of { name, kind }.
+function Lab.PairFight(mobs, seen, fought)
+  local sigs, bySig = {}, {}
+  for _, t in ipairs(seen or {}) do
+    local sig = Lab.Signature(t)
+    if not bySig[sig] then
+      bySig[sig] = t
+      sigs[#sigs + 1] = t
+    end
+  end
+  local list, dup = {}, {}
+  for _, f in ipairs(fought or {}) do
+    if f.name and not dup[f.name] then
+      dup[f.name] = true
+      list[#list + 1] = f
+    end
+  end
+  if #sigs == 0 or #list == 0 then return 0 end
+  if #list == 1 then
+    if #sigs > 2 then return 0 end
+    local n = 0
+    for _, t in ipairs(sigs) do
+      if not list[1].kind or not t.kind or list[1].kind == t.kind then
+        Lab.Pair(mobs, list[1].name, t)
+        n = n + 1
+      end
+    end
+    return n
+  end
+  local namesByKind, sigsByKind = {}, {}
+  for _, f in ipairs(list) do
+    local k = f.kind or "?"
+    namesByKind[k] = namesByKind[k] or {}
+    table.insert(namesByKind[k], f.name)
+  end
+  for _, t in ipairs(sigs) do
+    local k = t.kind or "?"
+    sigsByKind[k] = sigsByKind[k] or {}
+    table.insert(sigsByKind[k], t)
+  end
+  local n = 0
+  for k, group in pairs(namesByKind) do
+    if k ~= "?" and #group == 1 and sigsByKind[k] and #sigsByKind[k] <= 2 then
+      for _, t in ipairs(sigsByKind[k]) do
+        Lab.Pair(mobs, group[1], t)
+        n = n + 1
+      end
+    end
+  end
+  return n
+end
+
+--- Candidate names for a mob, best first.
+-- opts.present: set of names known nearby, or nil when unknown.
+-- opts.skip: set of names already ruled out for this mob.
+function Lab.Candidates(mobs, list, t, opts)
+  opts = opts or {}
+  local out = {}
+  for i, e in ipairs(list or {}) do
+    local name = e.name
+    local m = mobs[name] or {}
+    local absent = opts.present and m.creatureID and not opts.present[name]
+    if not absent and not (opts.skip and opts.skip[name]) then
+      local best
+      for _, entry in pairs(m.traits or {}) do
+        local s = Lab.Score(t, entry.t) + math.min(entry.n or 0, 3) * 0.1
+        if not best or s > best then best = s end
+      end
+      if not best then
+        best = 0
+        if m.kind and t.kind then best = m.kind == t.kind and 1 or -2 end
+      end
+      if opts.present then best = best + (opts.present[name] and 4 or -4) end
+      out[#out + 1] = { name = name, score = best, order = i }
+    end
+  end
+  table.sort(out, function(a, b)
+    if a.score ~= b.score then return a.score > b.score end
+    return a.order < b.order
+  end)
+  return out
+end
+
+--- Whether the best candidate stands clearly ahead.
+function Lab.Confident(cands)
+  local a, b = cands[1], cands[2]
+  if not a then return false end
+  if a.score < 5 then return false end
+  return not b or a.score - b.score >= 2
 end
