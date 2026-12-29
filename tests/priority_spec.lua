@@ -418,6 +418,7 @@ do
   -- At t=12.7 older hawk has 5.3s left → show hawk, press in 4.3s.
   sug = Priority.evaluate(state, 12.7)
   assert_eq(sug.key, S.HAWK, "hawk under 5.4s is shown")
+  assert_eq(Priority.hawkExpiresIn(nil, 12.7), nil, "hawk countdown ignores a missing state")
   assert_eq(sug.expiring, true, "early hawk is amber")
   assert_eq(sug.ready, false, "amber hawk is not press-now")
   assert_eq(math.abs((sug.expiresIn or 0) - 4.3) < 0.05, true, "amber counts down to the press")

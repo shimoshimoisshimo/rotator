@@ -438,6 +438,7 @@ function Priority.noteStingCast(state, guid, now)
 end
 
 local function debuffExpiresAt(state, key)
+  if type(state) ~= "table" then return nil end
   local guid = state.targetGUID
   if not guid then return nil end
   local bag = state.debuffs and state.debuffs[guid]
@@ -511,6 +512,7 @@ local function hawkWindows(state, now)
   local margin = t.hawk_margin or 1
   local refresh = t.hawk_refresh or 5.4
   local alive, covered, soonest = 0, 0, nil
+  if type(state) ~= "table" then return alive, covered, soonest end
   local hawks = state.hawks or {}
   for i = 1, 2 do
     local h = hawks[i]

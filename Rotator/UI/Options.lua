@@ -52,9 +52,10 @@ local function alignFontSizeBox(row)
   for _, sibling in ipairs({ parent:GetChildren() }) do
     if sibling ~= row then scan(sibling, 1) end
   end
-  if not column then return end
-  row.Box:ClearAllPoints()
-  row.Box:SetPoint("LEFT", row, "LEFT", column, 0)
+  if column then
+    row.Box:ClearAllPoints()
+    row.Box:SetPoint("LEFT", row, "LEFT", column, 0)
+  end
   if row.Suffix then
     row.Suffix:ClearAllPoints()
     row.Suffix:SetPoint("LEFT", row.Box, "RIGHT", 6, 0)
@@ -85,6 +86,10 @@ function RotatorFontSizeRowMixin:Init(initializer)
       box:SetText(self.setting and tostring(self.setting:GetValue()) or "")
       box:ClearFocus()
     end)
+    if self.Suffix then
+      self.Suffix:ClearAllPoints()
+      self.Suffix:SetPoint("LEFT", self.Box, "RIGHT", 6, 0)
+    end
   end
   self:SetScript("OnEnter", function(frame)
     if not frame.tooltip or not GameTooltip then return end
@@ -1052,7 +1057,7 @@ function Options.Init()
       )
       Settings.CreateDropdown(cat, setting, options, tooltip)
     end
-    stingDropdown("Rotator_StingSkin", "Skin", "flat", "skin", skinOptions, "Classic and Blizzard add a frame around the bar. Flat is the plain bar. Dark uses a darker backdrop.")
+    stingDropdown("Rotator_StingSkin", "Skin", "flat", "skin", skinOptions, "Classic uses the tooltip frame and status-bar fill. Blizzard uses the cooldown-manager bar. Flat is the plain bar. Dark uses a dark backdrop and border.")
     stingDropdown("Rotator_StingBarBorder", "Border", "none", "barBorder", barBorderOptions, "Normal, thin, or no border around the duration bar.")
     stingDropdown("Rotator_StingFont", "Font", "game", "font", fontOptions, "Font for the name and remaining time on the duration bar.")
     stingDropdown("Rotator_StingOutline", "Outline", "game", "outline", outlineOptions, "Outline on the duration bar text.")

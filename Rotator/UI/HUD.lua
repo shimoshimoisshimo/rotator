@@ -1081,6 +1081,8 @@ end
 -- Derive Sting and amber Hawk from live state so the label counts down every tick.
 local function liveExpiresIn(s, key, now, expiring, expiresIn)
   if not expiring then return expiresIn end
+  -- Preview has no live target state; the snapshot already counted this down.
+  if type(s) ~= "table" then return expiresIn end
   local Priority = ns.Priority
   if key == Data.SPELLS.HAWK and Priority and Priority.hawkExpiresIn then
     local rem = Priority.hawkExpiresIn(s, now)
@@ -2282,6 +2284,132 @@ function stingUI.applyFont(fs)
   end
 end
 
+function stingUI.placeBarArt(inset)
+  local bar = stingUI.bar
+  if not bar then return end
+  inset = inset or 0
+  if stingUI.bg then
+    stingUI.bg:ClearAllPoints()
+    stingUI.bg:SetPoint("TOPLEFT", bar, "TOPLEFT", inset, -inset)
+    stingUI.bg:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -inset, inset)
+  end
+  if stingUI.fill then
+    stingUI.fill:ClearAllPoints()
+    stingUI.fill:SetPoint("TOPLEFT", bar, "TOPLEFT", inset, -inset)
+    stingUI.fill:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -inset, inset)
+  end
+end
+
+function stingUI.setFillTexture(skin)
+  local fill = stingUI.fill
+  if not fill then return end
+  if skin == "blizzard" then
+    local atlasOk = true
+    if C_Texture and C_Texture.GetAtlasInfo then
+      atlasOk = C_Texture.GetAtlasInfo("UI-HUD-CoolDownManager-Bar") ~= nil
+    end
+    if atlasOk then
+      local ok, applied = pcall(fill.SetStatusBarTexture, fill, "UI-HUD-CoolDownManager-Bar", "ARTWORK")
+      if ok and applied ~= false then return end
+    end
+  end
+  if skin == "classic" or skin == "blizzard" then
+    fill:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar", "ARTWORK")
+  else
+    fill:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8", "ARTWORK")
+  end
+end
+
+function stingUI.applySkin(skin)
+  if stingUI.skin == skin then return end
+  stingUI.skin = skin
+  local chrome = stingUI.chrome
+  local inset = 0
+  stingUI.setFillTexture(skin)
+  if chrome then
+    silence(chrome)
+    if chrome.SetBackdrop then pcall(chrome.SetBackdrop, chrome, nil) end
+    if stingUI.chromeBg then stingUI.chromeBg:Hide() end
+    chrome:ClearAllPoints()
+    chrome:SetAllPoints(stingUI.bar)
+    chrome:Hide()
+  end
+  if skin == "classic" and chrome and chrome.SetBackdrop then
+    local ok = pcall(chrome.SetBackdrop, chrome, {
+      bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+      edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+      tile = true,
+      tileSize = 8,
+      edgeSize = 12,
+      insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    if ok then
+      if chrome.SetBackdropColor then
+        pcall(chrome.SetBackdropColor, chrome, 0, 0, 0, 0.55)
+      end
+      if chrome.SetBackdropBorderColor then
+        pcall(chrome.SetBackdropBorderColor, chrome, 1, 1, 1, 1)
+      end
+      chrome:ClearAllPoints()
+      chrome:SetPoint("TOPLEFT", stingUI.bar, "TOPLEFT", -4, 4)
+      chrome:SetPoint("BOTTOMRIGHT", stingUI.bar, "BOTTOMRIGHT", 4, -4)
+      chrome:Show()
+      inset = 3
+    end
+  elseif skin == "blizzard" and chrome then
+    local bg = stingUI.chromeBg
+    local atlasOk = bg and bg.SetAtlas
+    if atlasOk and C_Texture and C_Texture.GetAtlasInfo then
+      atlasOk = C_Texture.GetAtlasInfo("UI-HUD-CoolDownManager-Bar-BG") ~= nil
+    end
+    if atlasOk then
+      local ok = pcall(bg.SetAtlas, bg, "UI-HUD-CoolDownManager-Bar-BG", false)
+      if ok then
+        bg:ClearAllPoints()
+        bg:SetPoint("TOPLEFT", stingUI.bar, "TOPLEFT", -2, 2)
+        bg:SetPoint("BOTTOMRIGHT", stingUI.bar, "BOTTOMRIGHT", 2, -2)
+        bg:Show()
+        chrome:Show()
+        inset = 2
+      else
+        atlasOk = false
+      end
+    end
+    if not atlasOk and chrome.SetBackdrop then
+      local ok = pcall(chrome.SetBackdrop, chrome, {
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        edgeSize = 12,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+      })
+      if ok then
+        chrome:ClearAllPoints()
+        chrome:SetPoint("TOPLEFT", stingUI.bar, "TOPLEFT", -4, 4)
+        chrome:SetPoint("BOTTOMRIGHT", stingUI.bar, "BOTTOMRIGHT", 4, -4)
+        chrome:Show()
+        inset = 3
+      end
+    end
+  elseif skin == "dark" and chrome and chrome.SetBackdrop then
+    local ok = pcall(chrome.SetBackdrop, chrome, {
+      bgFile = "Interface\\Buttons\\WHITE8X8",
+      edgeFile = "Interface\\Buttons\\WHITE8X8",
+      edgeSize = 1,
+      insets = { left = 1, right = 1, top = 1, bottom = 1 },
+    })
+    if ok then
+      if chrome.SetBackdropColor then
+        pcall(chrome.SetBackdropColor, chrome, 0.02, 0.02, 0.02, 0.95)
+      end
+      if chrome.SetBackdropBorderColor then
+        pcall(chrome.SetBackdropBorderColor, chrome, 0.12, 0.12, 0.12, 1)
+      end
+      chrome:Show()
+      inset = 1
+    end
+  end
+  stingUI.placeBarArt(inset)
+end
+
 function stingUI.apply()
   if not stingUI.bar then return end
   local hud = db()
@@ -2290,28 +2418,57 @@ function stingUI.apply()
   stingUI.bar:SetSize(180, height)
   stingUI.bar:SetScale(clampScale(hud.stingScale))
   local unlockedBar = hud.stingLocked == false
+  -- Forever StatusBars keep click input unless both EnableMouse and
+  -- SetMouseClickEnabled are cleared. The fill covers the whole bar.
+  if stingUI.fill then silence(stingUI.fill) end
+  if stingUI.chrome then silence(stingUI.chrome) end
+  if stingUI.text then
+    silence(stingUI.text)
+    if stingUI.fill and stingUI.text.SetFrameLevel and stingUI.bar.GetFrameLevel then
+      -- Skin backdrop behind the fill, text above both.
+      local level = stingUI.bar:GetFrameLevel() or 0
+      if stingUI.chrome then stingUI.chrome:SetFrameLevel(level + 1) end
+      stingUI.fill:SetFrameLevel(level + 2)
+      stingUI.text:SetFrameLevel(level + 3)
+    end
+  end
   stingUI.bar:EnableMouse(unlockedBar)
+  if stingUI.bar.SetMouseClickEnabled then
+    stingUI.bar:SetMouseClickEnabled(unlockedBar)
+  end
+  if stingUI.bar.SetMouseMotionEnabled then
+    stingUI.bar:SetMouseMotionEnabled(unlockedBar)
+  end
   if unlockedBar then
     stingUI.bar:RegisterForDrag("LeftButton")
   end
+  local skin = pick(hud.stingSkin, SKINS, "flat")
+  stingUI.applySkin(skin)
   local bg = hud.stingBgColor
   if stingUI.bg and type(bg) == "table" then
     local alpha = bg.a or 0.75
-    if hud.stingSkin == "dark" then alpha = math.max(alpha, 0.9) end
-    stingUI.bg:SetColorTexture(bg.r or 0.05, bg.g or 0.05, bg.b or 0.05, alpha)
+    if skin == "dark" then
+      stingUI.bg:SetColorTexture(0.02, 0.02, 0.02, math.max(alpha, 0.9))
+    else
+      stingUI.bg:SetColorTexture(bg.r or 0.05, bg.g or 0.05, bg.b or 0.05, alpha)
+    end
   end
   local border = pick(hud.stingBarBorder, BAR_BORDERS, "none")
   local edge = 0
   if border == "thin" then edge = 1 end
   if border == "normal" then edge = 2 end
-  if hud.stingSkin == "classic" or hud.stingSkin == "blizzard" then
-    edge = math.max(edge, 2)
+  local edgeR, edgeG, edgeB, edgeA = 0.85, 0.85, 0.85, 0.9
+  if skin == "dark" then
+    edgeR, edgeG, edgeB, edgeA = 0.12, 0.12, 0.12, 1
+  elseif skin == "classic" then
+    edgeR, edgeG, edgeB, edgeA = 0.78, 0.68, 0.38, 1
   end
   if stingUI.edges then
     for i = 1, #stingUI.edges do
       local tex = stingUI.edges[i]
       tex:ClearAllPoints()
       if edge > 0 then
+        tex:SetColorTexture(edgeR, edgeG, edgeB, edgeA)
         if i == 1 then
           tex:SetPoint("TOPLEFT", stingUI.bar, "TOPLEFT", -edge, edge)
           tex:SetPoint("TOPRIGHT", stingUI.bar, "TOPRIGHT", edge, edge)
@@ -3634,26 +3791,44 @@ function HUD.Init()
     local hud = db()
     hud.stingPoint, hud.stingRelativePoint, hud.stingX, hud.stingY = point, rel, x, y
   end)
-  stingUI.bg = stingUI.bar:CreateTexture(nil, "BACKGROUND")
-  stingUI.bg:SetAllPoints()
-  stingUI.bg:SetColorTexture(0.05, 0.05, 0.05, 0.75)
   stingUI.fill = CreateFrame("StatusBar", nil, stingUI.bar)
   stingUI.fill:SetAllPoints()
+  stingUI.bg = stingUI.fill:CreateTexture(nil, "BACKGROUND")
+  stingUI.bg:SetAllPoints()
+  stingUI.bg:SetColorTexture(0.05, 0.05, 0.05, 0.75)
   stingUI.fill:SetMinMaxValues(0, 1)
   stingUI.fill:SetValue(1)
   stingUI.fill:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
   stingUI.fill:SetStatusBarColor(0.28, 0.72, 0.32, 0.95)
-  stingUI.fill:EnableMouse(false)
+  silence(stingUI.fill)
+  local chromeTemplate = BackdropTemplateMixin and "BackdropTemplate" or nil
+  local chromeOk, chrome = pcall(CreateFrame, "Frame", nil, stingUI.bar, chromeTemplate)
+  if chromeOk and chrome then
+    stingUI.chrome = chrome
+    chrome:SetAllPoints()
+    silence(chrome)
+    stingUI.chromeBg = chrome:CreateTexture(nil, "BACKGROUND")
+    stingUI.chromeBg:SetAllPoints()
+    stingUI.chromeBg:Hide()
+    chrome:Hide()
+  end
+  -- Child frames draw above the parent, so the fill would cover text on the bar.
+  stingUI.text = CreateFrame("Frame", nil, stingUI.bar)
+  stingUI.text:SetAllPoints()
+  silence(stingUI.text)
+  if stingUI.text.SetFrameLevel and stingUI.fill.GetFrameLevel then
+    stingUI.text:SetFrameLevel(stingUI.fill:GetFrameLevel() + 1)
+  end
   stingUI.edges = {}
   for i = 1, 4 do
-    stingUI.edges[i] = stingUI.bar:CreateTexture(nil, "OVERLAY")
+    stingUI.edges[i] = stingUI.text:CreateTexture(nil, "OVERLAY")
     stingUI.edges[i]:SetColorTexture(0.85, 0.85, 0.85, 0.9)
     stingUI.edges[i]:Hide()
   end
-  stingUI.name = stingUI.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  stingUI.name = stingUI.text:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   stingUI.name:SetPoint("LEFT", stingUI.bar, "LEFT", 4, 0)
   stingUI.name:SetText("Serpent Sting")
-  stingUI.time = stingUI.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  stingUI.time = stingUI.text:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   stingUI.time:SetPoint("RIGHT", stingUI.bar, "RIGHT", -4, 0)
   stingUI.time:SetText("")
   stingUI.bar:Hide()

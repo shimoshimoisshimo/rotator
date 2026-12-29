@@ -12,7 +12,8 @@
 				</FontString>
 				<FontString parentKey="Suffix" inherits="GameFontHighlightSmall" text="px" justifyH="LEFT">
 					<Anchors>
-						<Anchor point="LEFT" relativeTo="$parent.Box" relativePoint="RIGHT" x="6" y="0"/>
+						<!-- Layers load before Frames, so $parent.Box does not exist yet. Lua anchors this to the box. -->
+						<Anchor point="LEFT" x="274" y="0"/>
 					</Anchors>
 				</FontString>
 			</Layer>
