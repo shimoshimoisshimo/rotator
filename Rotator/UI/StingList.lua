@@ -1143,6 +1143,13 @@ function StingList.Refresh()
   refresh()
 end
 
+-- Shared with the experimental Sting lab panel.
+StingList.Helpers = {
+  isSecret = isSecret, ask = ask, yes = yes, plateFor = plateFor, sameUnit = sameUnit,
+  readableName = readableName, stingName = stingName, silence = silence,
+  buildAura = buildAura, bindAura = bindAura, initBadgeAura = initBadgeAura, setGlow = setGlow,
+}
+
 local function build()
   ui.root = CreateFrame("Frame", "RotatorStingList", UIParent)
   ui.root:SetMovable(true)

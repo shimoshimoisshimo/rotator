@@ -15,8 +15,10 @@ Core\Keybinds.lua
 Core\State.lua
 Core\TestMode.lua
 Core\StingList.lua
+Core\StingLab.lua
 UI\HUD.lua
 UI\StingList.lua
+UI\StingLab.lua
 UI\Options.lua
 UI\OptionsRows.xml
 Rotator.lua
