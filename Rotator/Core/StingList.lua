@@ -10,12 +10,41 @@ StingList.MACRO_LIMIT = 255
 
 --- Whether a nameplate unit belongs on the list.
 -- info: exists, hostile, dead, tapped, fighting, target, inRange
-function StingList.Eligible(info, includeNearby, playerFighting)
+-- includeNearby: also list idle enemies with a nameplate.
+function StingList.Eligible(info, includeNearby)
   if not info or not info.exists or not info.hostile or info.dead then return false end
   if info.target then return true end
   if info.tapped then return false end
   if info.fighting then return true end
-  return includeNearby == true and playerFighting == true and info.inRange == true
+  return includeNearby == true
+end
+
+--- Trim an order to the row limit. Engaged units win, then idle units in range.
+-- The kept units stay in their original order.
+function StingList.Limit(order, infos, limit)
+  limit = limit or StingList.MAX_ROWS
+  if #order <= limit then return order end
+  local function rank(unit)
+    local info = infos[unit] or {}
+    if info.target then return 1 end
+    if info.fighting then return 2 end
+    if info.inRange == false then return 4 end
+    return 3
+  end
+  local keep, count = {}, 0
+  for r = 1, 4 do
+    for _, unit in ipairs(order) do
+      if count < limit and rank(unit) == r then
+        keep[unit] = true
+        count = count + 1
+      end
+    end
+  end
+  local out = {}
+  for _, unit in ipairs(order) do
+    if keep[unit] then out[#out + 1] = unit end
+  end
+  return out
 end
 
 --- Keep the previous order and append newcomers. Engaged units go ahead of idle newcomers.

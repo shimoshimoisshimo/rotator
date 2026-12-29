@@ -955,8 +955,9 @@ local function paintSample(row, sample, ghost)
   silence(row.frame)
 end
 
-local function scan(fighting)
+local function scan()
   local cfg = db()
+  local locked = inLockdown()
   local infos, current, listed = {}, {}, {}
   for _, unit in ipairs(ui.order) do listed[unit] = true end
   local targetPlate = yes(UnitExists, "target") and plateFor("target") or nil
@@ -974,12 +975,9 @@ local function scan(fighting)
         if targetPlate then info.target = plateFor(unit) == targetPlate
         else info.target = yes(UnitIsUnit, unit, "target") end
         info.inRange = stingInRange(unit)
-        local nearby = cfg.nearby and (not inLockdown() or listed[unit] == true)
-        local eligible = StingList.Eligible(info, nearby, fighting)
-        if not eligible and nearby and fighting and listed[unit] and not info.tapped then
-          eligible = true
-        end
-        if eligible then
+        -- Idle enemies join before combat. Once combat locks the rows, keep the ones already listed.
+        local nearby = cfg.nearby and (not locked or listed[unit] == true)
+        if StingList.Eligible(info, nearby) then
           infos[unit] = info
           current[#current + 1] = unit
         end
@@ -991,17 +989,8 @@ local function scan(fighting)
     return not info.fighting and not info.target
   end
   local order = StingList.Order(ui.order, current, idle)
-  -- Leave room for mobs that join later in the fight.
-  local kept, idleCount = {}, 0
-  for _, unit in ipairs(order) do
-    if idle(unit) then
-      idleCount = idleCount + 1
-      if idleCount <= 4 then kept[#kept + 1] = unit end
-    else
-      kept[#kept + 1] = unit
-    end
-  end
-  ui.order = kept
+  -- In combat, Assign places newcomers into whatever rows are free.
+  ui.order = locked and order or StingList.Limit(order, infos, ROWS)
   return infos
 end
 
@@ -1050,7 +1039,7 @@ local function refresh(entering)
 
   if entering then ui.enteringUntil = now + 1 end
   local fighting = locked or (ui.enteringUntil and now < ui.enteringUntil) or yes(UnitAffectingCombat, "player")
-  local infos = scan(fighting)
+  local infos = scan()
   local preview = ns.HUD and ns.HUD.PreviewEnabled and ns.HUD.PreviewEnabled()
   local sample = not fighting and (not cfg.locked or (preview and #ui.order == 0))
 

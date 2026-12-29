@@ -23,9 +23,16 @@ assert_eq(L.Eligible(mob({ target = true })), true, "target is listed")
 assert_eq(L.Eligible(mob({ fighting = true, dead = true })), false, "dead enemy is skipped")
 assert_eq(L.Eligible(mob({ fighting = true, tapped = true })), false, "tapped enemy is skipped")
 assert_eq(L.Eligible(mob({ hostile = false, fighting = true })), false, "friendly unit is skipped")
-assert_eq(L.Eligible(mob({ inRange = true }), false, true), false, "idle enemy skipped by default rule")
-assert_eq(L.Eligible(mob({ inRange = true }), true, true), true, "nearby enemy listed in combat")
-assert_eq(L.Eligible(mob({ inRange = true }), true, false), false, "nearby enemy skipped out of combat")
+assert_eq(L.Eligible(mob({ inRange = true }), false), false, "idle enemy skipped by default rule")
+assert_eq(L.Eligible(mob({ inRange = true }), true), true, "nearby enemy listed")
+assert_eq(L.Eligible(mob({ inRange = false }), true), true, "nearby enemy outside Sting range listed")
+assert_eq(L.Eligible(mob({ tapped = true }), true), false, "tapped nearby enemy skipped")
+
+local limited = L.Limit({ "far", "near", "fight", "target" }, {
+  far = mob({ inRange = false }), near = mob({ inRange = true }),
+  fight = mob({ fighting = true }), target = mob({ target = true }),
+}, 3)
+assert_eq(table.concat(limited, ","), "near,fight,target", "row limit keeps engaged and in-range enemies in order")
 
 local order = L.Order({ "b", "a" }, { "a", "c", "b", "d" }, function(u) return u == "c" end)
 assert_eq(table.concat(order, ","), "b,a,d,c", "join order kept, idle newcomers last")
