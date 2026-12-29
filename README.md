@@ -67,7 +67,7 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 | Command | Effect |
 | --- | --- |
 | `/rotator` or `/rot` | Help |
-| `/rotator lock` / `unlock` | Lock or drag the plan HUD, next action icon, and tracking helper |
+| `/rotator lock` / `unlock` | Lock or drag the plan HUD and next action icon. The tracking helper and Serpent Sting duration bar have their own locks in options |
 | `/rotator scale 50-200` | HUD scale percent |
 | `/rotator reset` | Default position, scale, lock |
 | `/rotator probe` | Start recording client readability to SavedVariables |
@@ -87,7 +87,7 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 ## What it shows
 
 - **Main icon and two queue icons** — one plan (ready vs dimmed wait; red wash OOR/deadzone; blue wash OOM; action-bar keybind). Each icon is what comes after you press the one before it. A ready spell is shown even if a higher one comes off cooldown later. Turn the plan HUD off with Esc → Options → AddOns → Rotator → HUD → Show HUD.
-- **Serpent Sting duration bar** — under the plan HUD while Sting is on the current target. It drains over the remaining duration from the last cast (15s by default), turns amber in the last ~2 seconds, and hides when Sting falls off, resists, or the target is immune. Cooldown Manager Tracked Bars still only report up/down; if the bar is up but no cast was seen, the duration bar shows **up** with no countdown. Toggle it under Esc → Options → AddOns → Rotator → HUD. `/rotator preview` walks the same bar with no target.
+- **Serpent Sting duration bar** — its own frame, independent of the plan HUD. It shows while Sting is on the current target, drains over the remaining duration from the last cast (15s by default), uses the refresh color in the last ~2 seconds, and hides when Sting falls off, resists, or the target is immune. Cooldown Manager Tracked Bars still only report up/down; if the bar is up but no cast was seen, the duration bar shows **up** with no countdown. Esc → Options → AddOns → Rotator → Serpent Sting duration bar: show/hide, lock (dim sample while unlocked for dragging), scale, skin, border, font, size, outline, bar / refresh / text / background colors, and whether the name and remaining time are shown. `/rotator preview` walks the same bar with no target. `/rotator reset` restores its default position.
 - **Next action icon** — optional large icon for the current press, near your character. Off by default under HUD; scale, cooldown number (font / size / outline / color), and the rest live under Next action appearance. Unlock the HUD to drag it.
 - **Tracking helper** — Improved Tracking cue as its own frame. Esc → Options → AddOns → Rotator → Tracking helper: show/hide, lock (dim ghost while unlocked for dragging), scale, and skin.
 - **Appearance** — skin (Classic, Flat, Dark, Blizzard), border (Normal, Thin, None), cooldown swipe or sweep, keybind font, size in pixels, outline, position, and whether the keybind is shown. Separate pages for the plan HUD and the next action icon. Esc → Options → AddOns → Rotator.

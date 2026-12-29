@@ -85,6 +85,37 @@ local function db()
   if hud.showStingBar == nil then
     hud.showStingBar = true
   end
+  if hud.stingLocked == nil then hud.stingLocked = true end
+  if type(hud.stingPoint) ~= "string" then hud.stingPoint = "CENTER" end
+  if type(hud.stingRelativePoint) ~= "string" then hud.stingRelativePoint = "CENTER" end
+  if type(hud.stingX) ~= "number" then hud.stingX = 0 end
+  if type(hud.stingY) ~= "number" then hud.stingY = -250 end
+  if type(hud.stingScale) ~= "number" then hud.stingScale = 1 end
+  if type(hud.stingSkin) ~= "string" then hud.stingSkin = "flat" end
+  if type(hud.stingBarBorder) ~= "string" then hud.stingBarBorder = "none" end
+  if type(hud.stingFont) ~= "string" then hud.stingFont = "game" end
+  if type(hud.stingOutline) ~= "string" then hud.stingOutline = "game" end
+  do
+    local n = tonumber(hud.stingFontSize) or 12
+    n = math.floor(n + 0.5)
+    if n < 6 then n = 6 end
+    if n > 32 then n = 32 end
+    hud.stingFontSize = n
+  end
+  if type(hud.stingBarColor) ~= "table" then
+    hud.stingBarColor = { r = 0.28, g = 0.72, b = 0.32, a = 0.95 }
+  end
+  if type(hud.stingRefreshColor) ~= "table" then
+    hud.stingRefreshColor = { r = 0.95, g = 0.7, b = 0.15, a = 0.95 }
+  end
+  if type(hud.stingTextColor) ~= "table" then
+    hud.stingTextColor = { r = 1, g = 1, b = 1, a = 1 }
+  end
+  if type(hud.stingBgColor) ~= "table" then
+    hud.stingBgColor = { r = 0.05, g = 0.05, b = 0.05, a = 0.75 }
+  end
+  if hud.stingShowName == nil then hud.stingShowName = true end
+  if hud.stingShowTime == nil then hud.stingShowTime = true end
   if hud.showHighlights == nil then
     hud.showHighlights = true
   end
@@ -739,6 +770,7 @@ function HUD.ApplyChrome()
     pcall(applyIconChrome, chromeButtons[i])
   end
   if nextBtn then pcall(applyIconChrome, nextBtn) end
+  if stingUI.apply then stingUI.apply() end
 end
 
 local function makeIcon(parent, size, chromeKind)
@@ -2210,30 +2242,136 @@ function stingUI.hide()
   if stingUI.bar then stingUI.bar:Hide() end
 end
 
-function stingUI.paint(info)
+function stingUI.applyFont(fs)
+  if not fs then return end
+  local hud = db()
+  local path
+  if GameFontHighlightSmall and GameFontHighlightSmall.GetFont then
+    local ok, p = pcall(GameFontHighlightSmall.GetFont, GameFontHighlightSmall)
+    if ok then path = p end
+  end
+  if hud.stingFont ~= "game" and FONT_FILES[hud.stingFont] then
+    path = FONT_FILES[hud.stingFont]
+  end
+  local size = clampFontSize(hud.stingFontSize, 12)
+  local outline = ""
+  if hud.stingOutline == "none" then
+    outline = ""
+  elseif hud.stingOutline == "thin" then
+    outline = "OUTLINE"
+  elseif hud.stingOutline == "thick" then
+    outline = "THICKOUTLINE"
+  else
+    outline = "OUTLINE"
+  end
+  if path and fs.SetFont then
+    pcall(fs.SetFont, fs, path, size, outline)
+  elseif fs.SetFontObject then
+    pcall(fs.SetFontObject, fs, "GameFontHighlightSmall")
+  end
+  if fs.SetShadowOffset then
+    if hud.stingOutline == "none" or hud.stingOutline == "thin" or hud.stingOutline == "thick" then
+      fs:SetShadowOffset(0, 0)
+    else
+      fs:SetShadowOffset(1, -1)
+    end
+  end
+  local color = hud.stingTextColor
+  if type(color) == "table" then
+    fs:SetTextColor(color.r or 1, color.g or 1, color.b or 1, color.a or 1)
+  end
+end
+
+function stingUI.apply()
+  if not stingUI.bar then return end
+  local hud = db()
+  local size = clampFontSize(hud.stingFontSize, 12)
+  local height = math.max(18, size + 6)
+  stingUI.bar:SetSize(180, height)
+  stingUI.bar:SetScale(clampScale(hud.stingScale))
+  local unlockedBar = hud.stingLocked == false
+  stingUI.bar:EnableMouse(unlockedBar)
+  if unlockedBar then
+    stingUI.bar:RegisterForDrag("LeftButton")
+  end
+  local bg = hud.stingBgColor
+  if stingUI.bg and type(bg) == "table" then
+    local alpha = bg.a or 0.75
+    if hud.stingSkin == "dark" then alpha = math.max(alpha, 0.9) end
+    stingUI.bg:SetColorTexture(bg.r or 0.05, bg.g or 0.05, bg.b or 0.05, alpha)
+  end
+  local border = pick(hud.stingBarBorder, BAR_BORDERS, "none")
+  local edge = 0
+  if border == "thin" then edge = 1 end
+  if border == "normal" then edge = 2 end
+  if hud.stingSkin == "classic" or hud.stingSkin == "blizzard" then
+    edge = math.max(edge, 2)
+  end
+  if stingUI.edges then
+    for i = 1, #stingUI.edges do
+      local tex = stingUI.edges[i]
+      tex:ClearAllPoints()
+      if edge > 0 then
+        if i == 1 then
+          tex:SetPoint("TOPLEFT", stingUI.bar, "TOPLEFT", -edge, edge)
+          tex:SetPoint("TOPRIGHT", stingUI.bar, "TOPRIGHT", edge, edge)
+          tex:SetHeight(edge)
+        elseif i == 2 then
+          tex:SetPoint("BOTTOMLEFT", stingUI.bar, "BOTTOMLEFT", -edge, -edge)
+          tex:SetPoint("BOTTOMRIGHT", stingUI.bar, "BOTTOMRIGHT", edge, -edge)
+          tex:SetHeight(edge)
+        elseif i == 3 then
+          tex:SetPoint("TOPLEFT", stingUI.bar, "TOPLEFT", -edge, edge)
+          tex:SetPoint("BOTTOMLEFT", stingUI.bar, "BOTTOMLEFT", -edge, -edge)
+          tex:SetWidth(edge)
+        else
+          tex:SetPoint("TOPRIGHT", stingUI.bar, "TOPRIGHT", edge, edge)
+          tex:SetPoint("BOTTOMRIGHT", stingUI.bar, "BOTTOMRIGHT", edge, -edge)
+          tex:SetWidth(edge)
+        end
+        tex:Show()
+      else
+        tex:Hide()
+      end
+    end
+  end
+  stingUI.applyFont(stingUI.name)
+  stingUI.applyFont(stingUI.time)
+  if stingUI.name then
+    if hud.stingShowName == false then stingUI.name:Hide() else stingUI.name:Show() end
+  end
+  if stingUI.time then
+    if hud.stingShowTime == false then stingUI.time:Hide() else stingUI.time:Show() end
+  end
+end
+
+function stingUI.paint(info, ghost)
   if not stingUI.bar or not stingUI.fill then return end
   if db().showStingBar == false or not info then
     stingUI.hide()
     return
   end
+  stingUI.apply()
   local frac = info.fraction
   if type(frac) ~= "number" then frac = 0 end
   if frac < 0 then frac = 0 end
   if frac > 1 then frac = 1 end
   stingUI.fill:SetMinMaxValues(0, 1)
   stingUI.fill:SetValue(frac)
-  if info.expiring then
-    stingUI.fill:SetStatusBarColor(0.95, 0.7, 0.15, 0.95)
-  else
-    stingUI.fill:SetStatusBarColor(0.28, 0.72, 0.32, 0.95)
+  local hud = db()
+  local color = info.expiring and hud.stingRefreshColor or hud.stingBarColor
+  if type(color) ~= "table" then
+    color = info.expiring and { r = 0.95, g = 0.7, b = 0.15, a = 0.95 } or { r = 0.28, g = 0.72, b = 0.32, a = 0.95 }
   end
-  if stingUI.time then
+  stingUI.fill:SetStatusBarColor(color.r or 1, color.g or 1, color.b or 1, color.a or 1)
+  if stingUI.time and hud.stingShowTime ~= false then
     if info.unknown or type(info.remaining) ~= "number" then
       stingUI.time:SetText("up")
     else
       stingUI.time:SetText(string.format("%.1f", info.remaining))
     end
   end
+  stingUI.bar:SetAlpha(ghost and 0.45 or 1)
   stingUI.bar:Show()
 end
 
@@ -2254,25 +2392,40 @@ end
 
 function stingUI.refresh(now)
   if not stingUI.bar then return end
-  if db().showStingBar == false or not hudEnabled() or not root or not root:IsShown() then
+  if db().showStingBar == false then
     stingUI.hide()
     return
   end
   local s = State and State.Peek and State.Peek() or (State and State.Get and State.Get())
-  if previewEnabled() and s and not s.inCombat and not s.hasHostileTarget then
-    if s.fury then
-      stingUI.hide()
-      return
-    end
-    stingUI.paint(stingUI.preview(now))
+  if ns.isWarrior or (s and s.fury) then
+    stingUI.hide()
     return
   end
-  local Priority = ns.Priority
-  if Priority and Priority.stingDurationBar then
-    stingUI.paint(Priority.stingDurationBar(s, now))
+  local info
+  if previewEnabled() and s and not s.inCombat and not s.hasHostileTarget then
+    info = stingUI.preview(now)
   else
-    stingUI.hide()
+    local Priority = ns.Priority
+    if Priority and Priority.stingDurationBar then
+      info = Priority.stingDurationBar(s, now)
+    end
   end
+  if info then
+    stingUI.paint(info, false)
+    return
+  end
+  -- Unlocked with nothing ticking: keep a dim sample so the bar can be dragged.
+  if db().stingLocked == false then
+    stingUI.paint({
+      remaining = 15,
+      duration = 15,
+      fraction = 1,
+      expiring = false,
+      unknown = false,
+    }, true)
+    return
+  end
+  stingUI.hide()
 end
 
 local function hideNextAction()
@@ -2891,7 +3044,7 @@ function HUD.Refresh()
   if not root then return end
   if not shouldShow() then
     root:Hide()
-    stingUI.hide()
+    stingUI.refresh(GetTime())
     hideNextAction()
     pressKey = nil
     nextKey = nil
@@ -2921,7 +3074,8 @@ function HUD.Refresh()
     if showHud then
       previewPlaceholders(now)
     else
-      stingUI.hide()
+      previewSnapshot(now)
+      stingUI.refresh(now)
       local beat = previewSnapshot(now)
       updateNextAction(beat.main, beat.ready, beat.readyAt, now, false, beat.expiring, beat.expiresIn, nil, beat.label or "Preview")
     end
@@ -3156,6 +3310,66 @@ function HUD.StingBarShown()
   return db().showStingBar ~= false
 end
 
+function HUD.SetStingLocked(lock)
+  db().stingLocked = lock and true or false
+  if stingUI.apply then stingUI.apply() end
+  HUD.Refresh()
+end
+
+function HUD.StingLocked()
+  return db().stingLocked ~= false
+end
+
+function HUD.SetStingScale(scale)
+  db().stingScale = clampScale(scale)
+  if stingUI.bar then stingUI.bar:SetScale(db().stingScale) end
+end
+
+function HUD.GetStingChrome(field)
+  local hud = db()
+  if field == "skin" then return pick(hud.stingSkin, SKINS, "flat") end
+  if field == "barBorder" then return pick(hud.stingBarBorder, BAR_BORDERS, "none") end
+  if field == "font" then return pick(hud.stingFont, FONTS, "game") end
+  if field == "fontSize" then return clampFontSize(hud.stingFontSize, 12) end
+  if field == "outline" then return pick(hud.stingOutline, OUTLINES, "game") end
+  if field == "barColor" then return copyColor(hud.stingBarColor, { r = 0.28, g = 0.72, b = 0.32, a = 0.95 }) end
+  if field == "refreshColor" then return copyColor(hud.stingRefreshColor, { r = 0.95, g = 0.7, b = 0.15, a = 0.95 }) end
+  if field == "textColor" then return copyColor(hud.stingTextColor, { r = 1, g = 1, b = 1, a = 1 }) end
+  if field == "bgColor" then return copyColor(hud.stingBgColor, { r = 0.05, g = 0.05, b = 0.05, a = 0.75 }) end
+  if field == "showName" then return hud.stingShowName ~= false end
+  if field == "showTime" then return hud.stingShowTime ~= false end
+  return nil
+end
+
+function HUD.SetStingChrome(field, value)
+  local hud = db()
+  if field == "skin" then
+    hud.stingSkin = pick(value, SKINS, "flat")
+  elseif field == "barBorder" then
+    hud.stingBarBorder = pick(value, BAR_BORDERS, "none")
+  elseif field == "font" then
+    hud.stingFont = pick(value, FONTS, "game")
+  elseif field == "fontSize" then
+    hud.stingFontSize = clampFontSize(value, 12)
+  elseif field == "outline" then
+    hud.stingOutline = pick(value, OUTLINES, "game")
+  elseif field == "barColor" and type(value) == "table" then
+    hud.stingBarColor = copyColor(value, { r = 0.28, g = 0.72, b = 0.32, a = 0.95 })
+  elseif field == "refreshColor" and type(value) == "table" then
+    hud.stingRefreshColor = copyColor(value, { r = 0.95, g = 0.7, b = 0.15, a = 0.95 })
+  elseif field == "textColor" and type(value) == "table" then
+    hud.stingTextColor = copyColor(value, { r = 1, g = 1, b = 1, a = 1 })
+  elseif field == "bgColor" and type(value) == "table" then
+    hud.stingBgColor = copyColor(value, { r = 0.05, g = 0.05, b = 0.05, a = 0.75 })
+  elseif field == "showName" then
+    hud.stingShowName = value and true or false
+  elseif field == "showTime" then
+    hud.stingShowTime = value and true or false
+  end
+  if stingUI.apply then stingUI.apply() end
+  HUD.Refresh()
+end
+
 function HUD.HudShown()
   return hudEnabled()
 end
@@ -3298,6 +3512,21 @@ function HUD.Reset()
   d.scale = 1
   d.nextScale = 1
   d.trackScale = 1
+  d.stingPoint, d.stingRelativePoint, d.stingX, d.stingY = "CENTER", "CENTER", 0, -250
+  d.stingScale = 1
+  d.showStingBar = true
+  d.stingLocked = true
+  d.stingSkin = "flat"
+  d.stingBarBorder = "none"
+  d.stingFont = "game"
+  d.stingFontSize = 12
+  d.stingOutline = "game"
+  d.stingShowName = true
+  d.stingShowTime = true
+  d.stingBarColor = { r = 0.28, g = 0.72, b = 0.32, a = 0.95 }
+  d.stingRefreshColor = { r = 0.95, g = 0.7, b = 0.15, a = 0.95 }
+  d.stingTextColor = { r = 1, g = 1, b = 1, a = 1 }
+  d.stingBgColor = { r = 0.05, g = 0.05, b = 0.05, a = 0.75 }
   d.showTrack = true
   d.trackSkin = "flat"
   d.trackLocked = true
@@ -3317,8 +3546,15 @@ function HUD.Reset()
     trackBox:SetPoint("CENTER", UIParent, "CENTER", TRACK_DEFAULT_X, TRACK_DEFAULT_Y)
     trackBox:SetScale(1)
   end
+  if stingUI.bar then
+    stingUI.bar:ClearAllPoints()
+    stingUI.bar:SetPoint("CENTER", UIParent, "CENTER", 0, -250)
+    stingUI.bar:SetScale(1)
+  end
   HUD.SetLocked(true)
   HUD.SetTrackLocked(true)
+  HUD.SetStingLocked(true)
+  HUD.ApplyChrome()
   HUD.Refresh()
 end
 
@@ -3327,7 +3563,7 @@ function HUD.Init()
   unlocked = not d.locked
 
   root = CreateFrame("Frame", "RotatorHUD", UIParent)
-  root:SetSize(180, 148)
+  root:SetSize(180, 120)
   root:SetPoint(d.point or "CENTER", UIParent, d.relativePoint or "CENTER", d.x or 0, d.y or -180)
   root:SetScale(d.scale or 1)
   root:SetMovable(true)
@@ -3380,12 +3616,24 @@ function HUD.Init()
   stingOffText:SetTextColor(0.72, 0.58, 0.32)
   stingOffText:Hide()
 
-  -- Duration bar for Serpent Sting on the current target. Uses the same
-  -- remaining-time Rotator already tracks for the refresh window.
-  stingUI.bar = CreateFrame("Frame", "RotatorStingBar", root)
-  stingUI.bar:SetSize(162, 14)
-  stingUI.bar:SetPoint("TOP", mainBtn, "BOTTOM", 49, -18)
-  stingUI.bar:EnableMouse(false)
+  -- Own frame: Serpent Sting duration bar, independent of the plan HUD.
+  stingUI.bar = CreateFrame("Frame", "RotatorStingBar", UIParent)
+  stingUI.bar:SetSize(180, 18)
+  stingUI.bar:SetPoint(d.stingPoint, UIParent, d.stingRelativePoint, d.stingX, d.stingY)
+  stingUI.bar:SetScale(clampScale(d.stingScale))
+  stingUI.bar:SetMovable(true)
+  stingUI.bar:SetClampedToScreen(true)
+  stingUI.bar:SetFrameStrata("MEDIUM")
+  stingUI.bar:RegisterForDrag("LeftButton")
+  stingUI.bar:SetScript("OnDragStart", function(self)
+    if db().stingLocked == false then self:StartMoving() end
+  end)
+  stingUI.bar:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    local point, _, rel, x, y = self:GetPoint(1)
+    local hud = db()
+    hud.stingPoint, hud.stingRelativePoint, hud.stingX, hud.stingY = point, rel, x, y
+  end)
   stingUI.bg = stingUI.bar:CreateTexture(nil, "BACKGROUND")
   stingUI.bg:SetAllPoints()
   stingUI.bg:SetColorTexture(0.05, 0.05, 0.05, 0.75)
@@ -3396,17 +3644,20 @@ function HUD.Init()
   stingUI.fill:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
   stingUI.fill:SetStatusBarColor(0.28, 0.72, 0.32, 0.95)
   stingUI.fill:EnableMouse(false)
+  stingUI.edges = {}
+  for i = 1, 4 do
+    stingUI.edges[i] = stingUI.bar:CreateTexture(nil, "OVERLAY")
+    stingUI.edges[i]:SetColorTexture(0.85, 0.85, 0.85, 0.9)
+    stingUI.edges[i]:Hide()
+  end
   stingUI.name = stingUI.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   stingUI.name:SetPoint("LEFT", stingUI.bar, "LEFT", 4, 0)
   stingUI.name:SetText("Serpent Sting")
-  stingUI.name:SetTextColor(0.95, 0.95, 0.9)
   stingUI.time = stingUI.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   stingUI.time:SetPoint("RIGHT", stingUI.bar, "RIGHT", -4, 0)
   stingUI.time:SetText("")
-  stingUI.time:SetTextColor(1, 1, 1)
   stingUI.bar:Hide()
-  stingOffText:ClearAllPoints()
-  stingOffText:SetPoint("TOP", stingUI.bar, "BOTTOM", 0, -2)
+  stingUI.apply()
 
   rangeText = root:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   rangeText:SetPoint("BOTTOM", mainBtn, "TOP", 32, 8)
