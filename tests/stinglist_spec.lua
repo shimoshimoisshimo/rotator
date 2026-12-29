@@ -70,7 +70,7 @@ assert_eq(L.HoverKey("CTRL-BUTTON2"), nil, "modified right mouse button refused"
 local shared = L.Binding(nil, "Enraged Apparition", true)
 assert_eq(L.Cue(shared, 2), "x2", "shared name shows its count")
 assert_eq(L.Cue(shared, 1), "name", "last copy drops the count")
-assert_eq(L.Cue(nil), "find", "unbound row cue")
+assert_eq(L.Cue(nil), "", "unbound row has no cue")
 
 local N = ns.StingNames
 assert_eq(N.WhisperText("First Surname"), "/cw First-Surname rotst:%t", "whisper macro")
@@ -113,6 +113,7 @@ local function frame(parent, kind)
   function f:GetWidth() return 120 end
   function f:GetHeight() return 12 end
   function f:IsIgnoringParentAlpha() return false end
+  if f.kind == "StatusBar" then function f:GetStatusBarTexture() return {} end end
   if parent then parent.kids[#parent.kids + 1] = f end
   return f
 end
@@ -123,16 +124,25 @@ plate.UnitFrame.HealthBarsContainer = frame(plate.UnitFrame)
 local gameBar = frame(plate.UnitFrame.HealthBarsContainer, "StatusBar")
 plate.UnitFrame.healthBar = gameBar
 frame(frame(plate), "StatusBar")
-assert_eq(L.PlateBar(plate), gameBar, "badge follows a moved default bar")
+function gameBar:IsAnchoringRestricted() return true end
+assert_eq(L.PlateBar(plate), gameBar, "bar follows a moved default bar")
 plate.UnitFrame.alpha = 0
 local custom = frame(plate)
 custom.health = frame(frame(custom), "StatusBar")
-assert_eq(L.PlateBar(plate), custom.health, "badge follows a nameplate addon's bar")
+assert_eq(L.PlateBar(plate), custom.health, "bar follows a nameplate addon's bar")
 plate.unitFrame = frame(plate)
 plate.unitFrame.Health = frame(plate.unitFrame, "StatusBar")
-assert_eq(L.PlateBar(plate), plate.unitFrame.Health, "badge follows a replacement unit frame")
+assert_eq(L.PlateBar(plate), plate.unitFrame.Health, "bar follows a replacement unit frame")
+local tp = frame()
+tp.UnitFrame = frame(tp)
+tp.UnitFrame.healthBar = frame(tp.UnitFrame, "StatusBar")
+tp.TPFrame = frame(tp)
+tp.TPFrame.Active = true
+tp.TPFrame.visual = frame(tp.TPFrame)
+tp.TPFrame.visual.Healthbar = frame(tp.TPFrame.visual, "StatusBar")
+assert_eq(L.PlateBar(tp), tp.TPFrame.visual.Healthbar, "bar follows Threat Plates")
 local bare = frame()
-assert_eq(L.PlateBar(bare), bare, "badge falls back to the plate")
+assert_eq(L.PlateBar(bare), bare, "bar falls back to the plate")
 
 if failed > 0 then
   print(failed .. " failures")

@@ -161,7 +161,7 @@ end
 --- Short description of what a row's click does.
 function StingList.Describe(binding)
   if not binding then
-    return "Can't target this mob from the list. Click to highlight its nameplate."
+    return "Can't target this mob from the list."
   end
   if binding.kind == "ref" then
     return "Left-click targets " .. binding.ref .. ". Right-click casts Serpent Sting on it."
@@ -183,7 +183,7 @@ end
 
 --- Short label on the right of a row. copies is how many mobs share its name.
 function StingList.Cue(binding, copies)
-  if not binding then return "find" end
+  if not binding then return "" end
   if binding.kind == "ref" then return binding.ref end
   if binding.kind == "learn" then return binding.target and "learn" or "?" end
   if copies and copies > 1 then return "x" .. copies end
@@ -211,39 +211,49 @@ local function secret(v)
   return false
 end
 
-local function field(t, key)
+local function value(t, key)
   if t == nil or secret(t) or type(t) ~= "table" then return nil end
-  local ok, v = pcall(rawget, t, key)
-  if not ok or v == nil or secret(v) or type(v) ~= "table" then return nil end
+  local ok, v = pcall(function() return t[key] end)
+  if not ok or v == nil or secret(v) then return nil end
   return v
 end
 
-local function call(f, method, ...)
-  local ok, v = pcall(function(...) return f[method](f, ...) end, ...)
+local function field(t, key)
+  local v = value(t, key)
+  if type(v) == "table" then return v end
+end
+
+local function call(f, method)
+  local ok, v = pcall(function() return f[method](f) end)
   if not ok or v == nil or secret(v) then return nil end
   return v
 end
 
 local function usable(f)
-  if not f or type(f.GetParent) ~= "function" then return false end
-  if f.IsForbidden and call(f, "IsForbidden") then return false end
-  if f.CanBeAccessedInContext and call(f, "CanBeAccessedInContext") == false then return false end
-  if f.IsAnchoringRestricted and call(f, "IsAnchoringRestricted") then return false end
+  if not f or type(value(f, "GetParent")) ~= "function" then return false end
+  if call(f, "IsForbidden") then return false end
+  if call(f, "CanBeAccessedInContext") == false then return false end
   return true
 end
 
---- Whether f sits under plate. With shown, every frame on the way must be visible.
-local function under(f, plate, shown)
+local function isBar(f)
+  return usable(f) and type(value(f, "GetStatusBarTexture")) == "function"
+end
+
+--- Whether f is drawn. With plate, f must also sit under that plate.
+local function drawn(f, plate)
+  local shown = true
   for _ = 1, 12 do
-    if f == nil or secret(f) then return false end
-    if f == plate then return true end
+    if f == nil then return plate == nil end
+    if plate and f == plate then return true end
+    if not plate and f == UIParent then return true end
     if shown then
       if call(f, "IsShown") == false then return false end
       local a = call(f, "GetAlpha")
       if type(a) == "number" and a <= 0 then return false end
       if call(f, "IsIgnoringParentAlpha") then
-        local p = call(f, "GetParent")
-        return p ~= nil and under(p, plate, false)
+        if not plate then return true end
+        shown = false
       end
     end
     f = call(f, "GetParent")
@@ -251,21 +261,13 @@ local function under(f, plate, shown)
   return false
 end
 
-local function visible(f, plate)
-  return usable(f) and under(f, plate, true)
-end
+local BAR_KEYS = { "healthBar", "HealthBar", "health", "Health", "healthbar", "Healthbar" }
 
-local BAR_KEYS = { "healthBar", "HealthBar", "health", "Health", "HealthBarsContainer", "healthbar" }
-
-local function namedBar(owner, plate)
+local function namedBar(owner)
   if not owner then return nil end
   for _, key in ipairs(BAR_KEYS) do
     local bar = field(owner, key)
-    if bar and visible(bar, plate) then
-      local inner = field(bar, "healthBar")
-      if inner and visible(inner, plate) then return inner end
-      return bar
-    end
+    if isBar(bar) then return bar end
   end
 end
 
@@ -281,64 +283,90 @@ local function barSize(f)
   return w * h
 end
 
-local function search(f, plate, depth, skip, best)
-  if depth > 4 or f == nil or secret(f) or skip[f] or not usable(f) then return best end
+local function search(f, depth, skip, best)
+  if depth > 5 or f == nil or secret(f) or skip[f] or not usable(f) then return best end
   if call(f, "IsShown") == false then return best end
   local a = call(f, "GetAlpha")
   if type(a) == "number" and a <= 0 then return best end
   local kind = call(f, "GetObjectType")
   if kind == "AuraContainer" or kind == "AuraButton" then return best end
-  local named = namedBar(f, plate)
-  if named and not skip[named] then return { bar = named, size = math.huge } end
-  if kind == "StatusBar" then
+  local named = namedBar(f) or namedBar(field(f, "visual"))
+  if named and not skip[named] and drawn(named) then return { bar = named, size = math.huge } end
+  if isBar(f) then
     local size = barSize(f)
     if size and (not best or size > best.size) then best = { bar = f, size = size } end
     return best
   end
   for _, child in ipairs(children(f)) do
-    best = search(child, plate, depth + 1, skip, best)
+    best = search(child, depth + 1, skip, best)
     if best and best.size == math.huge then return best end
   end
   return best
 end
 
---- The health bar a nameplate actually shows, including one drawn by a nameplate addon.
--- skip holds frames to ignore, such as Rotator's own badges.
-function StingList.PlateBar(plate, skip)
-  skip = skip or {}
-  local custom = field(plate, "unitFrame")
-  local bar = custom and namedBar(custom, plate)
-  if bar then return bar end
-
-  local game = field(plate, "UnitFrame")
-  bar = game and namedBar(game, plate)
-  if bar then return bar end
-
-  -- Some addons expose their bar as a health-named field on the plate.
+--- Bars drawn by common nameplate addons.
+local function addonBar(plate, unit)
+  local tp = field(plate, "TPFrame")
+  if tp and value(tp, "Active") == true then
+    local bar = namedBar(field(tp, "visual"))
+    if bar and drawn(bar) then return bar end
+  end
+  local bar = namedBar(field(plate, "unitFrame"))
+  if bar and drawn(bar) then return bar end
+  local own = unit and field(field(field(_G, "EllesmereNameplates_NS"), "plates"), unit)
+  if own and field(own, "nameplate") == plate then
+    bar = namedBar(own)
+    if bar and drawn(bar) then return bar end
+  end
+  for _, child in ipairs(children(plate)) do
+    local widgets = not secret(child) and field(child, "widgets")
+    if widgets and call(child, "IsShown") ~= false then
+      for _, widget in ipairs(widgets) do
+        if value(field(widget, "details"), "kind") == "health" then
+          bar = field(widget, "statusBar")
+          if isBar(bar) and drawn(bar) then return bar end
+        end
+      end
+    end
+  end
   local ok, found = pcall(function()
     for key, v in pairs(plate) do
       if type(key) == "string" and key:lower():find("health", 1, true) and not secret(v) and type(v) == "table"
-        and visible(v, plate) then
+        and isBar(v) and drawn(v) then
         return v
       end
     end
   end)
-  if ok and found then return found end
+  if ok then return found end
+end
+
+--- The health bar a nameplate actually shows, including one drawn by a nameplate addon.
+-- skip holds frames to ignore, such as Rotator's own bars.
+function StingList.PlateBar(plate, skip, unit)
+  skip = skip or {}
+  local bar = addonBar(plate, unit)
+  if bar then return bar end
+
+  local game = field(plate, "UnitFrame")
+  local stock = namedBar(field(game, "HealthBarsContainer")) or namedBar(game)
+  if stock and drawn(stock, plate) then return stock end
 
   local best
   for _, child in ipairs(children(plate)) do
     if not secret(child) and child ~= game then
-      best = search(child, plate, 1, skip, best)
+      best = search(child, 1, skip, best)
       if best and best.size == math.huge then break end
     end
   end
   if best then return best.bar end
-
-  if custom and visible(custom, plate) then return custom end
-  if game and usable(game) and under(game, plate, false) then
-    local container = field(game, "HealthBarsContainer")
-    if container and usable(container) and under(container, plate, false) then return container end
-    return game
+  if stock and call(stock, "IsShown") ~= false then
+    -- Keep the bar's place even when something has only faded it.
+    local p = call(stock, "GetParent")
+    for _ = 1, 12 do
+      if p == plate then return stock end
+      p = p and call(p, "GetParent")
+    end
   end
+  if usable(game) and call(game, "GetParent") == plate then return game end
   return plate
 end
