@@ -815,17 +815,6 @@ function Options.Init()
     "Shows the plan HUD: main icon, queue, and cooldown row. The next action icon has its own checkbox."
   )
 
-  local stingBarSetting = Settings.RegisterProxySetting(
-    cat, "Rotator_ShowStingBar", varTypeBool(), "Serpent Sting duration bar", defaultTrue(),
-    getShowStingBar, setShowStingBar
-  )
-  Settings.CreateCheckbox(
-    cat, stingBarSetting,
-    "Shows a bar under the plan HUD while Serpent Sting is on the current target. "
-      .. "The bar drains over the remaining duration and turns amber in the last ~2 seconds. "
-      .. "HUD preview walks the same bar with no target."
-  )
-
   local lockSetting = Settings.RegisterProxySetting(
     cat, "Rotator_HudLocked", varTypeBool(), "Lock HUD", defaultTrue(),
     getHudLocked, setHudLocked
@@ -833,7 +822,7 @@ function Options.Init()
   Settings.CreateCheckbox(
     cat, lockSetting,
     "When unlocked, drag the plan HUD and next action icon. Same as /rotator lock | unlock. "
-      .. "The tracking helper has its own lock under Tracking helper."
+      .. "The tracking helper and the Serpent Sting duration bar have their own locks."
   )
 
   if Settings.CreateSlider and Settings.CreateSliderOptions then
@@ -977,6 +966,134 @@ function Options.Init()
   end
   addAppearance("hud", "Rotator_Hud", "HUD appearance")
   addAppearance("next", "Rotator_Next", "Next action appearance")
+
+  section("Serpent Sting duration bar")
+  local stingBarSetting = Settings.RegisterProxySetting(
+    cat, "Rotator_ShowStingBar", varTypeBool(), "Show duration bar", defaultTrue(),
+    getShowStingBar, setShowStingBar
+  )
+  Settings.CreateCheckbox(
+    cat, stingBarSetting,
+    "Shows the Serpent Sting duration bar while Sting is on the current target. "
+      .. "The bar drains over the remaining duration and uses the refresh color in the last ~2 seconds. "
+      .. "HUD preview walks the same bar with no target. Independent of the plan HUD."
+  )
+  local function getStingLocked()
+    if ns.HUD and ns.HUD.StingLocked then return ns.HUD.StingLocked() end
+    local hud = RotatorDB and RotatorDB.hud
+    if hud and hud.stingLocked == false then return false end
+    return true
+  end
+  local function setStingLocked(value)
+    if ns.HUD and ns.HUD.SetStingLocked then
+      ns.HUD.SetStingLocked(value and true or false)
+    else
+      RotatorDB = RotatorDB or {}
+      RotatorDB.hud = RotatorDB.hud or {}
+      RotatorDB.hud.stingLocked = value and true or false
+    end
+  end
+  local stingLockSetting = Settings.RegisterProxySetting(
+    cat, "Rotator_StingLocked", varTypeBool(), "Lock duration bar", defaultTrue(),
+    getStingLocked, setStingLocked
+  )
+  Settings.CreateCheckbox(
+    cat, stingLockSetting,
+    "When unlocked, a dim sample bar stays visible so you can drag it. Lock it again when you are done."
+  )
+  if Settings.CreateSlider and Settings.CreateSliderOptions then
+    local stingScaleSetting = Settings.RegisterProxySetting(
+      cat, "Rotator_StingScale", varTypeNumber(), "Duration bar scale", 1,
+      function()
+        local hud = RotatorDB and RotatorDB.hud
+        local scale = hud and hud.stingScale
+        if type(scale) ~= "number" then return 1 end
+        return scale
+      end,
+      function(value)
+        if ns.HUD and ns.HUD.SetStingScale then
+          ns.HUD.SetStingScale(value)
+        else
+          RotatorDB = RotatorDB or {}
+          RotatorDB.hud = RotatorDB.hud or {}
+          RotatorDB.hud.stingScale = value
+        end
+      end
+    )
+    local stingSliderOptions = Settings.CreateSliderOptions(0.5, 2.0, 0.05)
+    if stingSliderOptions.SetLabelFormatter and MinimalSliderWithSteppersMixin and FormatPercentage then
+      pcall(function()
+        stingSliderOptions:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, FormatPercentage)
+      end)
+    end
+    Settings.CreateSlider(
+      cat, stingScaleSetting, stingSliderOptions,
+      "Size of the Serpent Sting duration bar. Independent of the plan HUD."
+    )
+  end
+  local function getStingChrome(field, fallback)
+    if ns.HUD and ns.HUD.GetStingChrome then
+      local value = ns.HUD.GetStingChrome(field)
+      if value ~= nil then return value end
+    end
+    return fallback
+  end
+  local function setStingChrome(field, value)
+    if ns.HUD and ns.HUD.SetStingChrome then
+      ns.HUD.SetStingChrome(field, value)
+    end
+  end
+  if Settings.CreateDropdown and Settings.CreateControlTextContainer then
+    local function stingDropdown(variable, label, fallback, field, options, tooltip)
+      local setting = Settings.RegisterProxySetting(
+        cat, variable, varTypeString(), label, fallback,
+        function() return getStingChrome(field, fallback) end,
+        function(value) setStingChrome(field, value) end
+      )
+      Settings.CreateDropdown(cat, setting, options, tooltip)
+    end
+    stingDropdown("Rotator_StingSkin", "Skin", "flat", "skin", skinOptions, "Classic and Blizzard add a frame around the bar. Flat is the plain bar. Dark uses a darker backdrop.")
+    stingDropdown("Rotator_StingBarBorder", "Border", "none", "barBorder", barBorderOptions, "Normal, thin, or no border around the duration bar.")
+    stingDropdown("Rotator_StingFont", "Font", "game", "font", fontOptions, "Font for the name and remaining time on the duration bar.")
+    stingDropdown("Rotator_StingOutline", "Outline", "game", "outline", outlineOptions, "Outline on the duration bar text.")
+  end
+  local stingSizeSetting = Settings.RegisterProxySetting(
+    cat, "Rotator_StingFontSize", varTypeNumber(), "Font size", 12,
+    function() return getStingChrome("fontSize", 12) end,
+    function(value) setStingChrome("fontSize", value) end
+  )
+  local stingSizeTip = "Duration bar text size in pixels."
+  if not addFontSizeInput(layout, stingSizeSetting, stingSizeTip) and Settings.CreateSlider and Settings.CreateSliderOptions then
+    Settings.CreateSlider(cat, stingSizeSetting, Settings.CreateSliderOptions(6, 32, 1), stingSizeTip)
+  end
+  local function addStingColor(variable, label, field, defaultHex, tooltip)
+    if not Settings.CreateColorSwatch then return end
+    local setting = Settings.RegisterProxySetting(
+      cat, variable, varTypeString(), label, defaultHex,
+      function() return colorToHex(getStingChrome(field, nil), defaultHex) end,
+      function(hex)
+        local r, g, b, a = hexToRgba(hex, defaultHex)
+        setStingChrome(field, { r = r, g = g, b = b, a = a })
+      end
+    )
+    Settings.CreateColorSwatch(cat, setting, tooltip)
+  end
+  addStingColor("Rotator_StingBarColor", "Bar color", "barColor", "f247b852", "Fill color while Serpent Sting is ticking.")
+  addStingColor("Rotator_StingRefreshColor", "Refresh color", "refreshColor", "f2f2b326", "Fill color in the last ~2 seconds, when Sting should be refreshed.")
+  addStingColor("Rotator_StingTextColor", "Text color", "textColor", "ffffffff", "Color of the name and remaining time.")
+  addStingColor("Rotator_StingBgColor", "Background color", "bgColor", "bf0d0d0d", "Color behind the duration bar fill.")
+  local stingNameSetting = Settings.RegisterProxySetting(
+    cat, "Rotator_StingShowName", varTypeBool(), "Show name", defaultTrue(),
+    function() return getStingChrome("showName", true) end,
+    function(value) setStingChrome("showName", value and true or false) end
+  )
+  Settings.CreateCheckbox(cat, stingNameSetting, "Shows Serpent Sting on the left of the duration bar.")
+  local stingTimeSetting = Settings.RegisterProxySetting(
+    cat, "Rotator_StingShowTime", varTypeBool(), "Show remaining time", defaultTrue(),
+    function() return getStingChrome("showTime", true) end,
+    function(value) setStingChrome("showTime", value and true or false) end
+  )
+  Settings.CreateCheckbox(cat, stingTimeSetting, "Shows the remaining seconds on the right of the duration bar.")
 
   section("Tracking helper")
   local showTrackSetting = Settings.RegisterProxySetting(
