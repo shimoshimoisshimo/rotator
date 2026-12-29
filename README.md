@@ -78,7 +78,7 @@ These alerts are when an ability went on cooldown and when it became ready. Rapi
 | `/rotator mode auto\|melee\|ranged` | Survival Melee plan. `auto` (default) uses it when Survival has strictly the most points |
 | `/rotator sting [on\|off]` | Serpent Sting in the priority plan. No arg toggles. Works in combat. HUD shows a muted **STING OFF** while it is disabled. Also Esc → Options → AddOns → Rotator, Key Bindings → Rotator, or a `/rotator sting` macro |
 | `/rotator stinglist [on\|off\|lock\|unlock\|key <key>\|key auto]` | Show, hide, or move the per-mob Serpent Sting list, or choose the key that casts Sting on a hovered row |
-| `/rotator lab [next\|prev\|<test>\|results\|name <mob>]` | Open the experimental panel that tries other ways to click or hover-cast on a mob row |
+| `/rotator lab [next\|prev\|<test>\|results\|reset]` | Open the experimental panel that tries other ways to click or hover-cast on a mob row |
 | `/rotator options` | Open the Rotator options panel (same as Esc → Options → AddOns → Rotator). Includes the next action icon and current/next action-bar border colors |
 | `/rotator binds` | Print action-bar keybinds for tracked spells |
 | `/rotator cdm` | Print Cooldown Manager tracked auras (Mark, Sting, Rapid Fire, Aspect, Trueshot) |
