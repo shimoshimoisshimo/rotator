@@ -724,8 +724,7 @@ local function addStingListOptions(cat, layout)
     "Also list nearby enemies that aren't fighting yet, including out of combat. Those rows are prepared for clicks when combat starts.")
   check("learnNames", "Learn dungeon mob names",
     "In dungeons, target an unknown mob before combat and left-click its row to learn its name quietly. "
-      .. "Right-click an unknown row to learn it with a ping instead. Similar mobs reuse the name. "
-      .. "Clear them with /rotator stinglist forget.")
+      .. "Right-click an unknown row to learn it with a ping instead. Each mob is learned on its own.")
   check("plateBars", "Sting bars on nameplates",
     "Shows a Serpent Sting bar under each enemy's nameplate, even when the Sting list is off.")
   if Settings.CreateDropdown and Settings.CreateControlTextContainer then

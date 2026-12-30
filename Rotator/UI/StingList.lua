@@ -164,20 +164,9 @@ local function readableName(unit)
   return first
 end
 
---- The name a row can use: the readable one, or one learned in this dungeon.
+--- The name a row can use: the readable one, or the one learned for this mob.
 local function rowName(unit)
-  local name = readableName(unit)
-  if name then return name, false end
-  if not Names then return nil end
-  local cache = ui.names
-  if cache and cache[unit] ~= nil then
-    local c = cache[unit]
-    if c then return c.name, c.reused end
-    return nil
-  end
-  local learned, reused = Names.For(unit)
-  if cache then cache[unit] = learned and { name = learned, reused = reused } or false end
-  return learned, reused
+  return readableName(unit) or (Names and Names.For(unit)) or nil
 end
 
 local function countNames()
@@ -499,12 +488,6 @@ local function onEnter(row)
   GameTooltip:SetText("Sting list", 1, 1, 1)
   local binding = row.armed and row.binding or nil
   GameTooltip:AddLine(StingList.Describe(binding), 0.9, 0.9, 0.9, true)
-  if binding and binding.kind == "learn" and Names and Names.Mixed(row.unit) then
-    GameTooltip:AddLine("Different mobs look like this one, so each needs learning on its own.", 0.95, 0.7, 0.3, true)
-  end
-  if binding and binding.reused then
-    GameTooltip:AddLine("Name reused from a similar mob in this dungeon.", 0.7, 0.7, 0.7, true)
-  end
   local casts = binding and binding.kind ~= "learn"
   if casts and ui.keys and ui.keys[1] then
     GameTooltip:AddLine("Press " .. ui.keys[1] .. " while hovering to cast Serpent Sting on it.", 0.6, 0.9, 0.6, true)
@@ -539,28 +522,15 @@ local function afterClick(row, button)
   end
   local function check()
     if row.unit ~= unit then return end
-    local learned = binding.kind == "name" and Names and not readableName(unit)
-    if sameUnit(unit, "target") then
-      if learned then Names.Confirm(unit, binding.name) end
-      return
-    end
+    if sameUnit(unit, "target") then return end
     if binding.kind == "name" then
       local other = targetUnit()
       local otherName = other and rowName(other)
       local copy = otherName == binding.name
-        or (learned and other and not otherName and Names.SameLook(unit, other))
-        or (binding.shared and not other and yes(UnitExists, "target"))
+        or (binding.shared and not otherName and yes(UnitExists, "target"))
       if copy then
         local step = button == "RightButton" and "Left-click to step." or "Click again to step."
         notify("Another " .. binding.name .. ". " .. step)
-        return
-      end
-      if learned and select(2, rowName(unit)) then
-        Names.Skip(unit)
-        ui.names = nil
-        notify(binding.name .. " didn't match this mob. "
-          .. (inLockdown() and "Learn its name after combat." or "Learn its name on this row."))
-        ui.dirty = true
         return
       end
     end
@@ -834,9 +804,8 @@ local function prepareClicks(enabled, fighting)
   for _, row in ipairs(ui.rows) do
     local binding
     if enabled and row.unit then
-      local name, reused = rowName(row.unit)
+      local name = rowName(row.unit)
       binding = StingList.Binding(refFor(row.unit), name, name and (counts[name] or 0) > 1, stingName())
-      if binding and binding.kind == "name" then binding.reused = reused or nil end
       -- Learning is only offered before combat.
       if not binding and not fighting and Names then binding = Names.Binding(row.unit) end
     end
@@ -846,7 +815,7 @@ end
 
 local function fits(binding, unit)
   if binding.kind == "ref" then return StingList.Fits(binding, nil, sameUnit(unit, binding.ref)) end
-  return StingList.Fits(binding, (rowName(unit)))
+  return StingList.Fits(binding, rowName(unit))
 end
 
 -- Painting -------------------------------------------------------------------
@@ -906,9 +875,11 @@ local function releasePlateBar(unit)
   ui.plates[unit] = nil
   holder.bar = nil
   bindAura(holder, nil)
-  holder:Hide()
-  holder:ClearAllPoints()
-  holder:SetParent(UIParent)
+  pcall(function()
+    holder:Hide()
+    holder:ClearAllPoints()
+    holder:SetParent(UIParent)
+  end)
   ui.spare[#ui.spare + 1] = holder
 end
 
@@ -946,18 +917,21 @@ local function paintPlates(now)
         holder = table.remove(ui.spare) or (not inLockdown() and newPlateBar()) or nil
         if holder then
           ui.plates[unit] = holder
-          holder:SetParent(plate)
-          holder:SetFrameStrata("HIGH")
-          anchorPlateBar(holder, plate, StingList.PlateBar(plate, ui.own, unit))
-          holder.gen, holder.checked = gen, now
-          bindAura(holder, unit, true)
-          holder:Show()
+          local ok = pcall(function()
+            holder:SetParent(plate)
+            holder:SetFrameStrata("HIGH")
+            anchorPlateBar(holder, plate, StingList.PlateBar(plate, ui.own, unit))
+            holder.gen, holder.checked = gen, now
+            bindAura(holder, unit, true)
+            holder:Show()
+          end)
+          if not ok then releasePlateBar(unit) end
         end
       elseif now - holder.checked >= 1 then
         -- Nameplate addons may attach or swap their bar after the plate appears.
         holder.checked = now
-        local bar = StingList.PlateBar(plate, ui.own, unit)
-        if bar ~= holder.bar then anchorPlateBar(holder, plate, bar) end
+        local ok, bar = pcall(StingList.PlateBar, plate, ui.own, unit)
+        if ok and bar ~= holder.bar then anchorPlateBar(holder, plate, bar) end
       end
     end
   end
@@ -1144,7 +1118,7 @@ local function apply()
   applyPlates()
 end
 
-local function refresh(entering)
+local function refreshList(entering)
   if not ui.root then return end
   local cfg = db()
   local now = GetTime()
@@ -1153,7 +1127,6 @@ local function refresh(entering)
     ui.status:Hide()
     ui.statusUntil = nil
   end
-  paintPlates(now)
   if not cfg.show then
     if not locked then ui.armedFight = false end
     for _, row in ipairs(ui.rows) do
@@ -1186,7 +1159,6 @@ local function refresh(entering)
       if row.unit and row.gen ~= ui.generation[row.unit] then row.unit = nil end
     end
   end
-  ui.names = {}
   ui.counts = cfg.clickable and countNames() or {}
   StingList.Assign(ui.rows, ui.order, frozen, fits)
   for _, row in ipairs(ui.rows) do row.gen = row.unit and ui.generation[row.unit] or nil end
@@ -1211,7 +1183,17 @@ local function refresh(entering)
   local m = ui.metrics
   ui.status:ClearAllPoints()
   ui.status:SetPoint("TOPLEFT", ui.root, "TOPLEFT", 0, -last * m.step)
-  ui.names = nil
+end
+
+local function refresh(entering)
+  if not ui.root then return end
+  refreshList(entering)
+  -- A problem with a nameplate bar must never stop the list from updating.
+  local ok, err = pcall(paintPlates, GetTime())
+  if not ok and not ui.plateError then
+    ui.plateError = true
+    if geterrorhandler then geterrorhandler()(err) end
+  end
 end
 
 -- Public ---------------------------------------------------------------------

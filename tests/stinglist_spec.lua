@@ -81,27 +81,11 @@ assert_eq(N.IsWhisper("hello"), false, "other whispers stay visible")
 assert_eq(N.PingText("nameplate3"), "/ping [@nameplate3] 1", "ping macro")
 local ping = "|A:ping_chat_attack:0:0:0:0|aAttack: %s"
 assert_eq(N.PingMessage("|A:ping_chat_attack:0:0:0:0|aAttack: Tormented Soul", { ping }), "Tormented Soul", "ping names the mob")
-assert_eq(N.KillMessage("Tormented Soul dies, you gain 120 experience. (+10 group bonus)",
-  { "%s dies, you gain %d experience. (+%d group bonus)" }), "Tormented Soul", "kill message names the mob")
 
 local learn = N.LearnBinding("nameplate1", N.WhisperText("First Surname"), N.PingText("nameplate1"))
 assert_eq(L.Cue(learn), "learn", "targeted unknown row offers learning")
 assert_eq(L.Cue(N.LearnBinding("nameplate2", nil, N.PingText("nameplate2"))), "?", "untargeted unknown row")
 assert_eq(L.Fits(learn, "Tormented Soul"), false, "learn rows are never reused in combat")
-
-local look = N.Look({ level = 20, kind = "elite", power = 0 })
-local other = N.Look({ level = 21, kind = "elite", power = 0 })
-local book = {}
-assert_eq(N.Learn(book, look, "Enraged Apparition"), true, "learn a name")
-assert_eq(N.Find(book, look), "Enraged Apparition", "same type reuses the name")
-assert_eq(N.Find(book, other), nil, "other type stays unknown")
-assert_eq(N.LearnFight(book, { [look] = true }, { Other = true }), false, "fight keeps a known name")
-assert_eq(N.LearnFight(book, { [other] = true }, { A = true, B = true }), false, "mixed fight teaches nothing")
-assert_eq(N.LearnFight(book, { [other] = true }, { ["Tormented Soul"] = true }), true, "single-type fight teaches a name")
-N.Learn(book, look, "Tormented Soul")
-local mixed, count = N.Find(book, look)
-assert_eq(mixed, nil, "mixed type is not reused")
-assert_eq(count, 2, "mixed type counts both names")
 
 local function frame(parent, kind)
   local f = { parent = parent, kind = kind or "Frame", shown = true, alpha = 1, kids = {} }

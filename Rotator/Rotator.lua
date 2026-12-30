@@ -127,7 +127,7 @@ local function printHelp()
   print("  /rotator fury     — debug Fury Warrior inputs (rage, stance, Sunder, Execute)")
   print("  /rotator mode [auto|melee|ranged] — Survival melee plan; auto = Survival has the most points")
   print("  /rotator sting [on|off] — Serpent Sting in the plan (toggle; works in combat)")
-  print("  /rotator stinglist [on|off|lock|unlock|key <key>|key auto|forget|forget all] — per-mob Serpent Sting list")
+  print("  /rotator stinglist [on|off|lock|unlock|key <key>|key auto] — per-mob Serpent Sting list")
   print("  /rotator options  — open the Rotator options panel")
   print("  /rotator track    — debug tracking vs the target's creature type")
   print("  /rotator preview  — show the HUD and next action icon with no target")
@@ -304,18 +304,8 @@ local function onSlash(msg)
       end
       local keys = list.HoverKeys()
       print(prefix .. "Sting list hover key: " .. (#keys > 0 and table.concat(keys, ", ") or "none"))
-    elseif arg == "forget" then
-      local all = value:lower() == "all"
-      local ok, where = ns.StingNames.Forget(all)
-      if all then
-        print(prefix .. "forgot the Sting list names learned in every dungeon")
-      elseif ok then
-        print(prefix .. "forgot the Sting list names learned in " .. where)
-      else
-        print(prefix .. "use this inside a dungeon, or /rotator stinglist forget all")
-      end
     else
-      print(prefix .. "/rotator stinglist on | off | lock | unlock | key <key> | key auto | forget | forget all")
+      print(prefix .. "/rotator stinglist on | off | lock | unlock | key <key> | key auto")
     end
     if ns.Options and ns.Options.Refresh then pcall(ns.Options.Refresh) end
   elseif cmd == "options" or cmd == "option" or cmd == "config" then

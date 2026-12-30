@@ -74,57 +74,6 @@ function Names.PingMessage(text, formats)
   end
 end
 
-function Names.KillMessage(text, formats)
-  for _, fmt in ipairs(formats or {}) do
-    local f = Names.Fields(text, fmt)
-    local name = f and StingList.SafeName(Names.Plain(f[1]))
-    if name then return name end
-  end
-end
-
---- What a mob looks like through the values the game leaves readable.
-function Names.Look(t)
-  if not t or type(t.level) ~= "number" or type(t.kind) ~= "string" then return nil end
-  return table.concat({ t.level, t.kind, tostring(t.power or "-"), t.flags or "", t.faction or "", t.extra or "" }, "|")
-end
-
---- Remember that a look belongs to a name. Returns true when something new was learned.
-function Names.Learn(book, look, name)
-  name = StingList.SafeName(name)
-  if not look or not name then return false end
-  local names = book[look]
-  if type(names) ~= "table" then
-    names = {}
-    book[look] = names
-  end
-  if names[name] then return false end
-  names[name] = true
-  return true
-end
-
---- The one name known for a look, or nil and how many names share it.
-function Names.Find(book, look)
-  local names = look and book[look]
-  if type(names) ~= "table" then return nil, 0 end
-  local found, count = nil, 0
-  for name in pairs(names) do
-    if StingList.SafeName(name) then found, count = name, count + 1 end
-  end
-  if count == 1 then return found, 1 end
-  return nil, count
-end
-
---- Pair a finished fight when it had one look and one name.
-function Names.LearnFight(book, seen, names)
-  local look, lookCount, name, nameCount = nil, 0, nil, 0
-  for l in pairs(seen) do look, lookCount = l, lookCount + 1 end
-  for n in pairs(names) do name, nameCount = n, nameCount + 1 end
-  if lookCount ~= 1 or nameCount ~= 1 or look == "?" or name == "?" then return false end
-  -- A fight only fills a gap. It never overrules a name already learned.
-  if select(2, Names.Find(book, look)) > 0 then return false end
-  return Names.Learn(book, look, name)
-end
-
 --- Click action for a row whose name is hidden and unknown.
 function Names.LearnBinding(unit, whisper, ping)
   if whisper and #whisper > StingList.MACRO_LIMIT then whisper = nil end
